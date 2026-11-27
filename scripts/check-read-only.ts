@@ -22,6 +22,10 @@ const RULES: Array<{ rule: string; pattern: RegExp }> = [
 	{ rule: 'editor.replaceSelection', pattern: /\beditor\.replaceSelection\s*\(/ },
 	{ rule: 'editor.replaceRange', pattern: /\beditor\.replaceRange\s*\(/ },
 	{ rule: 'editor.setValue', pattern: /\beditor\.setValue\s*\(/ },
+	{ rule: 'editor.transaction', pattern: /\beditor\.transaction\s*\(/ },
+	{ rule: 'vault.adapter.write', pattern: /\bvault\.adapter\.write\s*\(/ },
+	{ rule: 'vault.adapter.append', pattern: /\bvault\.adapter\.append\s*\(/ },
+	{ rule: 'vault.adapter.remove', pattern: /\bvault\.adapter\.remove\s*\(/ },
 ];
 
 export function findForbiddenVaultWrites(files: SourceFile[]): Finding[] {

@@ -60,6 +60,7 @@ function normalizeFile(value: unknown, path: string): FileEntry | null {
 		size: value.size,
 		order,
 		hashes,
+		...(value.partial === true ? { partial: true } : {}),
 	};
 }
 

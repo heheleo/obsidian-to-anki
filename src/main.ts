@@ -36,6 +36,8 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 			},
 			openInAnki: (cardId) => this.service.openInAnki(cardId),
 			statusFor: (path, lineStart) => this.service.statusFor(path, lineStart),
+			renderMarkdown: (element, markdown, sourcePath) =>
+				this.service.renderMarkdown(element, markdown, sourcePath),
 			subscribe: (listener) => this.service.subscribe(listener),
 		});
 
@@ -43,12 +45,6 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 			this.app.vault.on('rename', (file, oldPath) => {
 				if (!(file instanceof TFile)) return;
 				void this.handleRename(oldPath, file.path);
-			}),
-		);
-		this.registerEvent(
-			this.app.vault.on('delete', (file) => {
-				if (!(file instanceof TFile)) return;
-				void this.handleDelete(file.path);
 			}),
 		);
 	}
@@ -61,14 +57,6 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 		}
 		for (const card of Object.values(this.state.cards)) {
 			if (card.file === oldPath) card.file = newPath;
-		}
-		await this.savePluginData();
-	}
-
-	private async handleDelete(path: string): Promise<void> {
-		delete this.state.files[path];
-		for (const card of Object.values(this.state.cards)) {
-			if (card.file === path) card.status = 'orphaned';
 		}
 		await this.savePluginData();
 	}

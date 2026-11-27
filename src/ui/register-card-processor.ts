@@ -1,4 +1,4 @@
-import type { Plugin } from 'obsidian';
+import { Notice, type Plugin } from 'obsidian';
 import { parseNoteFile, type ParseContext } from '../parser/parse-note';
 import type { ResolvedCard } from '../sync/resolution';
 import type { CardStatus } from '../types';
@@ -10,6 +10,11 @@ export interface CardProcessorDeps {
 	syncCard(path: string, lineStart: number): Promise<void>;
 	openInAnki(cardId: string): Promise<void>;
 	statusFor(path: string, lineStart: number): Promise<CardStatus | 'unvalidated'>;
+	renderMarkdown(
+		element: HTMLElement,
+		markdown: string,
+		sourcePath: string,
+	): Promise<void>;
 	subscribe(listener: () => void): () => void;
 }
 
@@ -22,7 +27,7 @@ export function registerCardProcessor(
 		async (source, el, ctx) => {
 			const file = ctx.sourcePath;
 			const section = ctx.getSectionInfo(el);
-			const lineStart = (section?.lineStart ?? 0) + 1;
+			const lineStart = section ? section.lineStart + 1 : null;
 
 			let context: ParseContext;
 			try {
@@ -47,7 +52,10 @@ export function registerCardProcessor(
 				`\`\`\`anki\n${source}\n\`\`\``,
 				{ ...context, sourcePath: file },
 			);
-			const resolved = await deps.resolveCard(file, lineStart);
+			const resolved =
+				lineStart === null
+					? { card: null, cardId: null, confidence: 'none' as const }
+					: await deps.resolveCard(file, lineStart);
 			const card = resolved.card ?? parsed.cards[0];
 			if (!card) {
 				el.createDiv({
@@ -57,24 +65,50 @@ export function registerCardProcessor(
 				return;
 			}
 
-			card.lineStart = lineStart;
-			const status = await deps.statusFor(file, lineStart);
+			card.lineStart = lineStart ?? card.lineStart;
+			const status =
+				lineStart === null
+					? 'unvalidated'
+					: await deps.statusFor(file, lineStart);
 			const message =
 				parsed.issues[0]?.message ??
-				(status === 'unvalidated'
-					? 'Connect to Anki to validate this card.'
-					: '');
+				(lineStart === null
+					? 'Block position unavailable. Use Sync vault.'
+					: status === 'unvalidated'
+						? 'Connect to Anki to validate this card.'
+						: '');
 
 			const child = new CardWidgetChild(el, {
 				card,
 				status,
 				message,
+				canSync: lineStart !== null,
 				onSync: () => {
-					void deps.syncCard(file, lineStart);
+					if (lineStart === null) {
+						new Notice('Block position unavailable; use sync vault.');
+						return;
+					}
+					void deps.syncCard(file, lineStart).catch((error: unknown) => {
+						new Notice(
+							`Sync failed: ${error instanceof Error ? error.message : String(error)}`,
+						);
+					});
 				},
 				onOpenAnki: () => {
-					if (resolved.cardId) void deps.openInAnki(resolved.cardId);
+					if (!resolved.cardId) return;
+					void deps.openInAnki(resolved.cardId).catch((error: unknown) => {
+						new Notice(
+							`Could not open Anki: ${error instanceof Error ? error.message : String(error)}`,
+						);
+					});
 				},
+				refreshStatus:
+					lineStart === null
+						? undefined
+						: () => deps.statusFor(file, lineStart),
+				renderMarkdown: (element, markdown) =>
+					deps.renderMarkdown(element, markdown, file),
+				subscribe: (listener) => deps.subscribe(listener),
 			});
 			ctx.addChild(child);
 		},

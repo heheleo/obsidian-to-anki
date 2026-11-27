@@ -102,3 +102,20 @@ test('passes orphan and ambiguity data through', () => {
 	expect(plan.orphanedIds).toEqual(['orphan']);
 	expect(plan.ambiguous).toHaveLength(1);
 });
+
+test('retries a create when the local card never got an Anki note', () => {
+	const current = card('A', 'h-a');
+	const previous = entry('a', null, 'h-a', {
+		status: 'error',
+		errorKind: 'connection',
+	});
+	const plan = planSync({
+		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		newCards: [],
+		cardsById: { a: previous },
+		orphanedIds: [],
+		ambiguous: [],
+	});
+	expect(plan.creates).toEqual([{ card: current, cardId: 'a' }]);
+	expect(plan.updates).toEqual([]);
+});

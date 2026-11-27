@@ -15,7 +15,6 @@ import { parseNoteFile, type ParseContext } from '../parser/parse-note';
 import { createSourceProvider, type SourceProvider } from '../obsidian/source';
 import type { PluginSettings } from '../settings';
 import { executePlan, createSyncAnki, type SyncResult } from '../sync/engine';
-import { hashFields } from '../sync/hash';
 import { matchVault } from '../sync/matcher';
 import { planSync } from '../sync/plan';
 import { resolveCard } from '../sync/resolution';
@@ -132,6 +131,28 @@ export class SyncService {
 		};
 	}
 
+	async renderMarkdown(
+		element: HTMLElement,
+		markdown: string,
+		sourcePath: string,
+	): Promise<void> {
+		element.empty();
+		if (markdown.trim().length === 0) return;
+		const component = new Component();
+		component.load();
+		try {
+			await MarkdownRenderer.render(
+				this.host.app,
+				markdown,
+				element,
+				sourcePath,
+				component,
+			);
+		} finally {
+			component.unload();
+		}
+	}
+
 	private async markdownToHtml(
 		markdown: string,
 		sourcePath: string,
@@ -175,6 +196,7 @@ export class SyncService {
 		const previous = this.state().files[file.path];
 		if (!previous) return false;
 		return (
+			previous.partial !== true &&
 			previous.mtime === file.stat.mtime &&
 			previous.size === file.stat.size &&
 			this.state().configRevision === this.settings().configRevision &&
@@ -202,14 +224,14 @@ export class SyncService {
 			this.parseContextFor(file.path),
 		);
 		for (const card of parsed.cards) {
-			if (card.kind !== 'normal') continue;
+			const ankiFields: Record<string, string> = {};
 			for (const field of card.fieldNames) {
-				card.fields[field] = await this.markdownToHtml(
+				ankiFields[field] = await this.markdownToHtml(
 					card.fields[field] ?? '',
 					file.path,
 				);
 			}
-			card.fieldHashes = await hashFields(card.fields);
+			card.ankiFields = ankiFields;
 		}
 		return {
 			cards: parsed.cards,
@@ -246,32 +268,34 @@ export class SyncService {
 		if (!this.hasMetadata()) return 'unvalidated';
 		const resolved = await this.resolveAt(path, lineStart);
 		if (!resolved.cardId) return 'new';
-		return this.state().cards[resolved.cardId]?.status ?? 'new';
+		const entry = this.state().cards[resolved.cardId];
+		if (!entry) return 'new';
+		if (entry.noteId !== null && entry.hash !== entry.syncedHash) {
+			return 'modified';
+		}
+		return entry.status;
 	}
 
 	async syncVault(): Promise<SyncResult> {
 		const files = this.host.app.vault.getMarkdownFiles();
-		return this.syncFiles(files, null);
+		return this.syncFiles(files);
 	}
 
 	async syncCurrentNote(): Promise<SyncResult> {
 		const file = this.host.app.workspace.getActiveFile();
-		if (!(file instanceof TFile)) {
+		if (!(file instanceof TFile) || file.extension !== 'md') {
 			throw new Error('Open a Markdown note first');
 		}
-		return this.syncFiles([file], null);
+		return this.syncFiles([file]);
 	}
 
-	async syncFile(path: string, lineStart?: number): Promise<SyncResult> {
+	async syncFile(path: string, _lineStart?: number): Promise<SyncResult> {
 		const file = this.host.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) throw new Error(`File not found: ${path}`);
-		return this.syncFiles([file], lineStart ?? null);
+		return this.syncFiles([file]);
 	}
 
-	private async syncFiles(
-		files: TFile[],
-		targetLine: number | null,
-	): Promise<SyncResult> {
+	private async syncFiles(files: TFile[]): Promise<SyncResult> {
 		if (this.syncing) throw new Error('A sync is already running');
 		this.syncing = true;
 		const parseIssues: Array<{ file: string; line: number; message: string }> = [];
@@ -306,21 +330,26 @@ export class SyncService {
 				generateId: () => crypto.randomUUID(),
 			});
 
-			for (const entry of Object.values(this.state().files)) {
-				if (!currentPaths.includes(entry.path)) {
-					delete this.state().files[entry.path];
-				}
-			}
-
+			const partialPaths = new Set(
+				changed.filter((entry) => !entry.fullyValid).map((entry) => entry.file),
+			);
+			const fileUpdates = new Map<
+				string,
+				{ mtime: number; size: number; nextFile: (typeof match.files)[string]['nextFile'] }
+			>();
 			for (const file of files) {
+				if (partialPaths.has(file.path)) continue;
 				const result = match.files[file.path];
 				if (!result) continue;
-				this.state().files[file.path] = {
-					...result.nextFile,
+				fileUpdates.set(file.path, {
 					mtime: file.stat.mtime,
 					size: file.stat.size,
-				};
+					nextFile: result.nextFile,
+				});
 			}
+			const missingPaths = Object.keys(this.state().files).filter(
+				(path) => !currentPaths.includes(path),
+			);
 
 			for (const [file, result] of Object.entries(match.files)) {
 				for (const assignment of result.assignments) {
@@ -328,8 +357,6 @@ export class SyncService {
 					if (!entry) continue;
 					entry.file = file;
 					entry.hash = assignment.card.hash;
-					entry.model = assignment.card.model;
-					entry.deck = assignment.card.deck;
 					entry.tags = [...assignment.card.tags];
 					entry.preview = assignment.card.preview;
 				}
@@ -341,7 +368,7 @@ export class SyncService {
 			const newCards = Object.values(match.files).flatMap(
 				(result) => result.newCards,
 			);
-			let plan = planSync({
+			const plan = planSync({
 				assignments,
 				newCards,
 				cardsById: this.state().cards,
@@ -349,57 +376,27 @@ export class SyncService {
 				ambiguous: match.ambiguous,
 			});
 
-			if (targetLine !== null) {
-				const targetFile = files[0];
-				if (!targetFile) throw new Error('No target file');
-				const parsed = changed.find(
-					(candidate) => candidate.file === targetFile.path,
-				);
-				if (!parsed) {
-					return emptyResult();
+			let result: SyncResult;
+			if (plan.creates.length === 0 && plan.updates.length === 0) {
+				result = emptyResult();
+				result.skipped = plan.skipped;
+				result.needsReview = plan.needsReview.length;
+				result.orphaned = plan.orphanedIds.length;
+				for (const cardId of plan.orphanedIds) {
+					const entry = this.state().cards[cardId];
+					if (entry) entry.status = 'orphaned';
 				}
-				const resolved = resolveCard({
-					file: targetFile.path,
-					lineStart: targetLine,
-					cards: parsed.cards,
+			} else {
+				result = await executePlan(plan, {
+					client: createSyncAnki(this.client, this.settings()),
 					state: this.state(),
-					generateId: () => crypto.randomUUID(),
+					save: () => this.host.savePluginData(),
+					now: () => Date.now(),
+					concurrency: this.settings().concurrency,
+					progress: () => {},
+					recreateMissing: this.settings().recreateMissing,
 				});
-				if (!resolved.card || resolved.confidence === 'none') {
-					return emptyResult();
-				}
-				const targetHash = resolved.card.hash;
-				const targetStart = resolved.card.lineStart;
-				plan = {
-					...plan,
-					creates: plan.creates.filter(
-						(create) =>
-							create.card.hash === targetHash &&
-							create.card.lineStart === targetStart,
-					),
-					updates: plan.updates.filter(
-						(update) =>
-							update.card.hash === targetHash &&
-							update.card.lineStart === targetStart,
-					),
-					orphanedIds: [],
-					ambiguous: [],
-				};
 			}
-
-			if (changed.length === 0 && targetLine === null) {
-				return emptyResult();
-			}
-
-			const result = await executePlan(plan, {
-				client: createSyncAnki(this.client, this.settings()),
-				state: this.state(),
-				save: () => this.host.savePluginData(),
-				now: () => Date.now(),
-				concurrency: this.settings().concurrency,
-				progress: () => {},
-				recreateMissing: this.settings().recreateMissing,
-			});
 
 			for (const issue of parseIssues) {
 				result.errors.push({
@@ -407,6 +404,15 @@ export class SyncService {
 					message: `${issue.file}:${issue.line} ${issue.message}`,
 				});
 			}
+
+			for (const [path, update] of fileUpdates) {
+				this.state().files[path] = {
+					...update.nextFile,
+					mtime: update.mtime,
+					size: update.size,
+				};
+			}
+			for (const path of missingPaths) delete this.state().files[path];
 
 			this.state().configRevision = this.settings().configRevision;
 			this.lastResult = result;
@@ -427,6 +433,16 @@ export class SyncService {
 		return description
 			? `AnkiConnect v${description.apiMajor}, Anki ${description.ankiVersion}`
 			: 'Connected';
+	}
+
+	async retryNeedsReviewCard(cardId: string): Promise<void> {
+		const entry = this.state().cards[cardId];
+		if (!entry || entry.status !== 'needsReview') return;
+		entry.status = 'error';
+		entry.errorKind = null;
+		entry.error = null;
+		await this.host.savePluginData();
+		await this.syncFile(entry.file);
 	}
 
 	async openInAnki(cardId: string): Promise<void> {
@@ -451,10 +467,21 @@ export class SyncService {
 				.map((entry) => entry.noteId)
 				.filter((id): id is string => id !== null);
 			await this.client.connect();
-			await this.client.deleteNotes(noteIds);
-			for (const entry of selected) delete this.state().cards[entry.id];
+			const items = await this.client.deleteNotes(noteIds);
+			let failed = 0;
+			for (const [index, entry] of selected.entries()) {
+				const item = items.find((candidate) => candidate.index === index);
+				if (item && !item.error) {
+					delete this.state().cards[entry.id];
+				} else {
+					failed += 1;
+				}
+			}
 			await this.host.savePluginData();
 			this.emit();
+			if (failed > 0) {
+				new Notice(`${failed} orphaned note(s) could not be deleted`);
+			}
 		}).open();
 	}
 
@@ -463,7 +490,11 @@ export class SyncService {
 			new Notice('No sync has run yet');
 			return;
 		}
-		new SyncReportModal(this.host.app, this.lastResult).open();
+		new SyncReportModal(
+			this.host.app,
+			this.lastResult,
+			(cardId) => this.retryNeedsReviewCard(cardId),
+		).open();
 	}
 
 	getLastResult(): SyncResult | null {
@@ -478,7 +509,9 @@ function emptyResult(): SyncResult {
 		skipped: 0,
 		failed: 0,
 		needsReview: 0,
+		needsReviewIds: [],
 		orphaned: 0,
+		ambiguous: [],
 		errors: [],
 	};
 }

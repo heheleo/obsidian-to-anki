@@ -75,7 +75,7 @@ function findInlineCodeEnd(source: string, start: number): number {
 	while (source[start + run] === '`') run += 1;
 	const fence = '`'.repeat(run);
 	const next = source.indexOf(fence, start + run);
-	return next === -1 ? source.length : next + run;
+	return next === -1 ? -1 : next + run;
 }
 
 function parseNativeGroups(marker: string): number[] {
@@ -110,6 +110,11 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 
 		if (source[i] === '`') {
 			const end = findInlineCodeEnd(source, i);
+			if (end === -1) {
+				text += source[i];
+				i += 1;
+				continue;
+			}
 			text += source.slice(i, end);
 			i = end;
 			continue;
@@ -119,7 +124,12 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 			const close = source.startsWith('$$', i) ? '$$' : source.startsWith('\\(', i) ? '\\)' : '\\]';
 			const start = i;
 			const next = source.indexOf(close, i + 2);
-			i = next === -1 ? source.length : next + close.length;
+			if (next === -1) {
+				text += source.slice(i, i + 2);
+				i += 2;
+				continue;
+			}
+			i = next + close.length;
 			text += source.slice(start, i);
 			continue;
 		}
@@ -127,7 +137,12 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 		if (source[i] === '$') {
 			const start = i;
 			const next = source.indexOf('$', i + 1);
-			i = next === -1 ? source.length : next + 1;
+			if (next === -1) {
+				text += '$';
+				i += 1;
+				continue;
+			}
+			i = next + 1;
 			text += source.slice(start, i);
 			continue;
 		}

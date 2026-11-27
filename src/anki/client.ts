@@ -8,7 +8,9 @@ import type {
 	ApiDescription,
 	CollectionInfo,
 	JsonRpcResponse,
+	CardMoveItem,
 	NoteCreationItem,
+	NoteDeleteItem,
 	NoteInput,
 	OperationHandle,
 	TransportResponse,
@@ -303,8 +305,8 @@ export class AnkiClient {
 		});
 	}
 
-	async moveCards(ids: string[], deck: string): Promise<void> {
-		await this.call(
+	async moveCards(ids: string[], deck: string): Promise<CardMoveItem[]> {
+		const result = await this.call<{ items: CardMoveItem[] }>(
 			'cards.move',
 			{
 				ids,
@@ -313,14 +315,16 @@ export class AnkiClient {
 			},
 			{ write: true },
 		);
+		return result.items;
 	}
 
-	async deleteNotes(ids: string[]): Promise<void> {
-		await this.call(
+	async deleteNotes(ids: string[]): Promise<NoteDeleteItem[]> {
+		const result = await this.call<{ items: NoteDeleteItem[] }>(
 			'notes.delete',
 			{ ids, ...this.sessionParams() },
 			{ write: true },
 		);
+		return result.items;
 	}
 
 	async openBrowser(query: string): Promise<OperationHandle> {

@@ -74,3 +74,19 @@ describe('compileCloze', () => {
 		expect(compileCloze('{unclosed').issues.length).toBe(1);
 	});
 });
+
+test('does not swallow text after an unmatched dollar', () => {
+	expect(compileCloze('It costs $5 for {Canberra}.')).toEqual({
+		text: 'It costs $5 for {{c1::Canberra}}.',
+		groups: [1],
+		issues: [],
+	});
+});
+
+test('does not swallow text after an unmatched backtick', () => {
+	expect(compileCloze('`unclosed {Canberra}')).toEqual({
+		text: '`unclosed {{c1::Canberra}}',
+		groups: [1],
+		issues: [],
+	});
+});

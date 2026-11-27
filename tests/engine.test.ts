@@ -63,8 +63,8 @@ function fakeSyncAnki(overrides: Partial<SyncAnki>): SyncAnki {
 		ensureDecks: async () => {},
 		createNotes: async () => [],
 		updateNote: async () => note(),
-		moveCards: async () => {},
-		deleteNotes: async () => {},
+		moveCards: async () => [],
+		deleteNotes: async () => [],
 		...overrides,
 	};
 }
@@ -162,6 +162,7 @@ test('moves cards when the deck changes', async () => {
 		updateNote: async () => note(['card-a']),
 		moveCards: async (ids, deck) => {
 			moves.push({ ids, deck });
+			return [];
 		},
 	});
 	const plan: SyncPlan = {
@@ -293,4 +294,53 @@ test('saves state after successful batches', async () => {
 		runtime(client, state, { save: async () => { saves += 1; } }),
 	);
 	expect(saves).toBeGreaterThan(0);
+});
+
+test('a deck failure is reported per card instead of aborting the sync', async () => {
+	const state = createEmptyState();
+	const client = fakeSyncAnki({
+		ensureDecks: async () => {
+			throw new AnkiConnectError('deck missing', { type: 'notFound' });
+		},
+	});
+	const plan = planWithCreates(state, 2);
+	const result = await executePlan(plan, runtime(client, state));
+	expect(result.failed).toBe(2);
+	expect(state.cards[plan.creates[0]!.cardId]?.status).toBe('error');
+});
+
+test('a failed card move marks the update as failed', async () => {
+	const state = createEmptyState();
+	const previous = entry('a', 'note-a', 'h-a', {
+		syncedHash: 'h-a',
+		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+	});
+	state.cards.a = previous;
+	const client = fakeSyncAnki({
+		updateNote: async () => note(['card-a']),
+		moveCards: async () => [
+			{ index: 0, error: { code: 1002, message: 'move failed' } },
+		],
+	});
+	const plan: SyncPlan = {
+		creates: [],
+		updates: [
+			{
+				card: card('A', 'h-a2', { deck: 'Other' }),
+				cardId: 'a',
+				entry: previous,
+				fieldDiff: { changed: {}, changedNames: [], removedNames: [] },
+				tagsChanged: false,
+				deckChanged: true,
+			},
+		],
+		skipped: 0,
+		needsReview: [],
+		modelErrors: [],
+		orphanedIds: [],
+		ambiguous: [],
+	};
+	const result = await executePlan(plan, runtime(client, state));
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.status).toBe('error');
 });

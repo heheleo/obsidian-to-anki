@@ -59,7 +59,15 @@ export function planSync(input: PlanInput): SyncPlan {
 			continue;
 		}
 
-		if (entry.noteId !== null && assignment.card.hash === entry.syncedHash) {
+		if (entry.noteId === null) {
+			creates.push({
+				card: assignment.card,
+				cardId: entry.id,
+			});
+			continue;
+		}
+
+		if (assignment.card.hash === entry.syncedHash) {
 			skipped += 1;
 			continue;
 		}

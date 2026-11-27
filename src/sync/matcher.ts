@@ -99,6 +99,22 @@ function oldItems(input: MatchFileInput): OldItem[] {
 }
 
 export function matchFile(input: MatchFileInput): MatchFileResult {
+	if (!input.fullyValid) {
+		return {
+			assignments: [],
+			newCards: [],
+			orphanedIds: [],
+			ambiguous: [],
+			nextFile: input.previous ?? {
+				path: input.file,
+				mtime: 0,
+				size: 0,
+				order: [],
+				hashes: [],
+			},
+		};
+	}
+
 	const old = oldItems(input);
 	const usedOld = new Set<number>();
 	const assignedByNew = new Map<
@@ -316,7 +332,9 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 	}
 	for (const result of Object.values(results)) {
 		for (const cardId of result.orphanedIds) {
-			if (!orphanedIds.includes(cardId)) orphanedIds.push(cardId);
+			if (!transferred.has(cardId) && !orphanedIds.includes(cardId)) {
+				orphanedIds.push(cardId);
+			}
 		}
 	}
 

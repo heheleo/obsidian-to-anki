@@ -36,6 +36,7 @@ export interface FileEntry {
 	size: number;
 	order: string[];
 	hashes: string[];
+	partial?: boolean;
 }
 
 export interface CardEntry {
@@ -84,4 +85,6 @@ export interface CardDraft {
 export interface ParsedCard extends CardDraft {
 	hash: string;
 	fieldHashes: Record<string, string>;
+	/** HTML fields for Anki; source fields stay Markdown. */
+	ankiFields?: Record<string, string>;
 }

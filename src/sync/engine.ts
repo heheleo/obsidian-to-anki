@@ -2,7 +2,9 @@ import type { AnkiClient } from '../anki/client';
 import { AnkiConnectError } from '../anki/errors';
 import type {
 	AnkiNote,
+	CardMoveItem,
 	NoteCreationItem,
+	NoteDeleteItem,
 	NoteInput,
 } from '../anki/types';
 import type { PluginSettings } from '../settings';
@@ -12,6 +14,7 @@ import type {
 	ParsedCard,
 	PersistedState,
 } from '../types';
+import type { Ambiguity } from './matcher';
 import type { PlannedCreate, PlannedUpdate, SyncPlan } from './plan';
 import { runPool } from '../utils/pool';
 
@@ -23,8 +26,8 @@ export interface SyncAnki {
 		id: string,
 		patch: { fields?: Record<string, string>; tags?: string[] },
 	): Promise<AnkiNote>;
-	moveCards(ids: string[], deck: string): Promise<void>;
-	deleteNotes(ids: string[]): Promise<void>;
+	moveCards(ids: string[], deck: string): Promise<CardMoveItem[]>;
+	deleteNotes(ids: string[]): Promise<NoteDeleteItem[]>;
 }
 
 export interface SyncProgress {
@@ -54,7 +57,9 @@ export interface SyncResult {
 	skipped: number;
 	failed: number;
 	needsReview: number;
+	needsReviewIds: string[];
 	orphaned: number;
+	ambiguous: Ambiguity[];
 	errors: SyncError[];
 }
 
@@ -65,7 +70,9 @@ function emptyResult(): SyncResult {
 		skipped: 0,
 		failed: 0,
 		needsReview: 0,
+		needsReviewIds: [],
 		orphaned: 0,
+		ambiguous: [],
 		errors: [],
 	};
 }
@@ -103,7 +110,7 @@ function noteInput(card: ParsedCard): NoteInput {
 	return {
 		noteType: { name: card.model },
 		deck: { name: card.deck },
-		fields: { ...card.fields },
+		fields: { ...(card.ankiFields ?? card.fields) },
 		tags: [...card.tags],
 	};
 }
@@ -172,7 +179,9 @@ export async function executePlan(
 	const result = emptyResult();
 	result.skipped = plan.skipped;
 	result.needsReview = plan.needsReview.length;
+	result.needsReviewIds = [...plan.needsReview];
 	result.orphaned = plan.orphanedIds.length;
+	result.ambiguous = [...plan.ambiguous];
 
 	for (const cardId of plan.orphanedIds) {
 		const entry = runtime.state.cards[cardId];
@@ -190,15 +199,33 @@ export async function executePlan(
 		}
 	}
 
-	await runtime.client.ensureSession();
-
 	const deckNames = new Set<string>();
 	for (const create of plan.creates) deckNames.add(create.card.deck);
 	for (const update of plan.updates) {
 		if (update.deckChanged) deckNames.add(update.card.deck);
 	}
-	if (deckNames.size > 0) {
-		await runtime.client.ensureDecks([...deckNames], true);
+	try {
+		await runtime.client.ensureSession();
+		if (deckNames.size > 0) {
+			await runtime.client.ensureDecks([...deckNames], true);
+		}
+	} catch (error) {
+		const kind = errorKindOf(error);
+		const message = errorMessageOf(error);
+		for (const create of plan.creates) {
+			const entry = ensureEntry(runtime.state, create.card, create.cardId);
+			setError(entry, kind, message);
+			result.failed += 1;
+			result.errors.push({ cardId: create.cardId, message });
+		}
+		for (const update of plan.updates) {
+			const entry = runtime.state.cards[update.cardId];
+			if (entry) setError(entry, kind, message);
+			result.failed += 1;
+			result.errors.push({ cardId: update.cardId, message });
+		}
+		await runtime.save();
+		return result;
 	}
 
 	const totalCreates = plan.creates.length;
@@ -245,6 +272,7 @@ export async function executePlan(
 				}
 				if (kind === 'unknownOutcome') {
 					result.needsReview += chunk.length;
+					for (const entry of entries) result.needsReviewIds.push(entry.id);
 				} else {
 					result.failed += chunk.length;
 					for (const create of chunk) {
@@ -302,7 +330,11 @@ async function syncUpdate(
 		return;
 	}
 
-	const fields: Record<string, string> = { ...update.fieldDiff.changed };
+	const sourceFields = update.card.ankiFields ?? update.card.fields;
+	const fields: Record<string, string> = {};
+	for (const name of update.fieldDiff.changedNames) {
+		fields[name] = sourceFields[name] ?? update.card.fields[name] ?? '';
+	}
 	for (const name of update.fieldDiff.removedNames) fields[name] = '';
 	const patch: { fields?: Record<string, string>; tags?: string[] } = {};
 	if (Object.keys(fields).length > 0) patch.fields = fields;
@@ -352,7 +384,17 @@ async function syncUpdate(
 
 		if (update.deckChanged) {
 			const cardIds = note.cardIds.length > 0 ? note.cardIds : entry.cardIds;
-			await runtime.client.moveCards(cardIds, update.card.deck);
+			const moved = await runtime.client.moveCards(cardIds, update.card.deck);
+			const failed = moved.find((item) => item.error);
+			if (failed?.error) {
+				throw new AnkiConnectError(failed.error.message, {
+					code: failed.error.code,
+					type:
+						typeof failed.error.data?.['type'] === 'string'
+							? failed.error.data['type']
+							: 'moveFailed',
+				});
+			}
 		}
 		setSynced(entry, update.card, runtime.now());
 		result.updated += 1;
@@ -361,6 +403,7 @@ async function syncUpdate(
 		setError(entry, kind, errorMessageOf(error));
 		if (kind === 'unknownOutcome') {
 			result.needsReview += 1;
+			result.needsReviewIds.push(update.cardId);
 		} else {
 			result.failed += 1;
 			result.errors.push({

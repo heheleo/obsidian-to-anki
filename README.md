@@ -120,7 +120,7 @@ The ribbon icon also runs **Sync vault**.
 - Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
 - Card identity is maintained in plugin state using content hashes and per-file matching; you do not author IDs.
 - New cards are created with Anki's duplicate check disabled by default; change **Allow duplicate notes** in settings if you want Anki to reject duplicates.
-- Images, audio, PDFs, and other media are not uploaded in this MVP. Unsupported embeds are reported rather than silently dropped.
+- Images, audio, PDFs, and other media are not uploaded in this MVP. Embedded media may appear as broken links in Anki; media support is a later slice.
 
 ## Settings
 

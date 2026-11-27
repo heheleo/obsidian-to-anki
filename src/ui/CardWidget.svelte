@@ -6,16 +6,20 @@
 		card: ParsedCard;
 		status: CardStatus | 'unvalidated';
 		message?: string;
+		canSync: boolean;
 		onSync: () => void;
 		onOpenAnki: () => void;
+		renderMarkdown: (element: HTMLElement, markdown: string) => Promise<void>;
 	}
 
 	let {
 		card,
 		status,
 		message = '',
+		canSync,
 		onSync,
 		onOpenAnki,
+		renderMarkdown,
 	}: Props = $props();
 
 	let revealed = $state(false);
@@ -29,6 +33,21 @@
 	const statusLabel = $derived(
 		status === 'needsReview' ? 'needs review' : status,
 	);
+
+	function markdownField(node: HTMLElement, value: string) {
+		let current = value;
+		const paint = (next: string) => {
+			void renderMarkdown(node, next);
+		};
+		paint(value);
+		return {
+			update(next: string) {
+				if (next === current) return;
+				current = next;
+				paint(next);
+			},
+		};
+	}
 </script>
 
 <div class="anki-card" class:is-cloze={card.kind === 'cloze'}>
@@ -60,14 +79,14 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="anki-card-field">{frontValue}</div>
+			<div class="anki-card-field" use:markdownField={frontValue}></div>
 		{/if}
 
 		{#if revealed && backFields.length > 0}
 			{#each backFields as field}
 				<div class="anki-card-field anki-card-back">
 					<span class="anki-card-label">{field}</span>
-					<div>{card.fields[field] ?? ''}</div>
+					<div use:markdownField={card.fields[field] ?? ''}></div>
 				</div>
 			{/each}
 		{/if}
@@ -81,8 +100,8 @@
 		<button type="button" onclick={() => (revealed = !revealed)}>
 			{revealed ? 'Hide answer' : 'Show answer'}
 		</button>
-		<button type="button" onclick={onSync}>Sync card</button>
-		<button type="button" onclick={onOpenAnki}>Open in Anki</button>
+		<button type="button" onclick={onSync} disabled={!canSync}>Sync note</button>
+		<button type="button" onclick={onOpenAnki} disabled={!canSync}>Open in Anki</button>
 	</footer>
 </div>
 

@@ -86,3 +86,64 @@ test('missing files are reconciled before orphaning', () => {
 	]);
 	expect(result.orphanedIds).toEqual([]);
 });
+
+test('a partial file performs no writes and keeps its previous index', () => {
+	const state = createEmptyState();
+	state.cards = {
+		a: entry('a', 'note-a', 'h-a'),
+		b: entry('b', 'note-b', 'h-b'),
+	};
+	const previous = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a', 'b'],
+		hashes: ['h-a', 'h-b'],
+	};
+	state.files['A.md'] = previous;
+
+	const result = matchFile({
+		file: 'A.md',
+		cards: [
+			card('A', 'h-a', { lineStart: 1 }),
+			card('C', 'h-c', { lineStart: 6 }),
+		],
+		previous,
+		cardsById: state.cards,
+		fullyValid: false,
+		generateId: () => 'new-id',
+	});
+	expect(result.assignments).toEqual([]);
+	expect(result.newCards).toEqual([]);
+	expect(result.orphanedIds).toEqual([]);
+	expect(result.nextFile).toEqual(previous);
+});
+
+test('a cross-file transfer is not also reported as orphaned', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a') };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [
+			{ file: 'A.md', cards: [], fullyValid: true },
+			{
+				file: 'B.md',
+				cards: [card('A', 'h-a', { file: 'B.md', lineStart: 1 })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+		generateId: () => 'x',
+	});
+	expect(result.transfers).toEqual([
+		{ cardId: 'a', fromFile: 'A.md', toFile: 'B.md' },
+	]);
+	expect(result.orphanedIds).toEqual([]);
+});

@@ -92,6 +92,18 @@ export interface NoteCreated {
 	cardIds: string[];
 }
 
+export interface CardMoveItem {
+	index: number;
+	result?: { changed: boolean };
+	error?: AnkiRpcError;
+}
+
+export interface NoteDeleteItem {
+	index: number;
+	result?: { changed: boolean };
+	error?: AnkiRpcError;
+}
+
 export interface NoteCreationItem {
 	index: number;
 	result?: NoteCreated;
