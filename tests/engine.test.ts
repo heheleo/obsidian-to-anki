@@ -150,6 +150,7 @@ test('moves cards when the deck changes', async () => {
 	const previous = entry('a', 'note-a', 'h-a', {
 		syncedHash: 'h-a',
 		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+		cardIds: ['card-a'],
 	});
 	state.cards.a = previous;
 	const current = card('A', 'h-a2', { deck: 'Other' });
@@ -378,6 +379,7 @@ test('a failed card move marks the update as failed', async () => {
 	const previous = entry('a', 'note-a', 'h-a', {
 		syncedHash: 'h-a',
 		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+		cardIds: ['card-a'],
 	});
 	state.cards.a = previous;
 	const client = fakeSyncAnki({
@@ -406,4 +408,45 @@ test('a failed card move marks the update as failed', async () => {
 	const result = await executePlan(plan, runtime(client, state));
 	expect(result.failed).toBe(1);
 	expect(state.cards.a?.status).toBe('error');
+});
+
+test('does not send an empty note patch', async () => {
+	const state = createEmptyState();
+	const previous = entry('a', 'note-a', 'h-a', {
+		syncedHash: 'h-a',
+		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+	});
+	state.cards.a = previous;
+	let updates = 0;
+	const client = fakeSyncAnki({
+		updateNote: async (_id, patch) => {
+			updates += 1;
+			if (!patch.fields && !patch.tags) {
+				throw new Error('empty patch');
+			}
+			return note();
+		},
+	});
+	const plan: SyncPlan = {
+		creates: [],
+		updates: [
+			{
+				card: card('A', 'h-a2'),
+				cardId: 'a',
+				entry: previous,
+				fieldDiff: { changed: {}, changedNames: [], removedNames: [] },
+				tagsChanged: false,
+				deckChanged: false,
+			},
+		],
+		skipped: 0,
+		needsReview: [],
+		modelErrors: [],
+		orphanedIds: [],
+		ambiguous: [],
+	};
+	const result = await executePlan(plan, runtime(client, state));
+	expect(updates).toBe(0);
+	expect(result.failed).toBe(0);
+	expect(state.cards.a?.status).toBe('synced');
 });
