@@ -1,6 +1,6 @@
 import { App, Modal, Setting } from 'obsidian';
 import type { SyncResult } from '../sync/engine';
-import { formatSyncReport } from '../sync/report';
+import { describeError, formatSyncReport } from '../sync/report';
 import type { CardEntry } from '../types';
 
 export class SyncReportModal extends Modal {
@@ -27,11 +27,7 @@ export class SyncReportModal extends Modal {
 			contentEl.createEl('h3', { text: 'Errors' });
 			const list = contentEl.createEl('ul');
 			for (const error of this.result.errors) {
-				list.createEl('li', {
-					text: error.cardId
-						? `${error.cardId}: ${error.message}`
-						: error.message,
-				});
+				list.createEl('li', { text: describeError(error) });
 			}
 		}
 

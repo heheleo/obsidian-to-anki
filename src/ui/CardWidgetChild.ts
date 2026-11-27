@@ -1,5 +1,6 @@
 import { MarkdownRenderChild } from 'obsidian';
 import { mount, unmount } from 'svelte';
+import { writable } from 'svelte/store';
 import type { CardStatus, ParsedCard } from '../types';
 import CardWidget from './CardWidget.svelte';
 
@@ -17,12 +18,16 @@ export interface CardWidgetOptions {
 
 export class CardWidgetChild extends MarkdownRenderChild {
 	private readonly options: CardWidgetOptions;
+	private readonly status = writable<CardStatus | 'unvalidated'>(
+		'new',
+	);
 	private component: ReturnType<typeof mount> | null = null;
 	private unsubscribe: (() => void) | null = null;
 
 	constructor(containerEl: HTMLElement, options: CardWidgetOptions) {
 		super(containerEl);
 		this.options = options;
+		this.status.set(options.status);
 	}
 
 	onload(): void {
@@ -37,7 +42,7 @@ export class CardWidgetChild extends MarkdownRenderChild {
 			target: this.containerEl,
 			props: {
 				card: this.options.card,
-				status: this.options.status,
+				status: this.status,
 				message: this.options.message,
 				canSync: this.options.canSync,
 				onSync: this.options.onSync,
@@ -47,25 +52,18 @@ export class CardWidgetChild extends MarkdownRenderChild {
 		});
 	}
 
-	private unmountWidget(): void {
-		if (this.component) {
-			void unmount(this.component);
-			this.component = null;
-		}
-		this.containerEl.empty();
-	}
-
 	private async refresh(): Promise<void> {
 		if (!this.options.refreshStatus) return;
-		const status = await this.options.refreshStatus();
-		this.options.status = status;
-		this.unmountWidget();
-		this.mountWidget();
+		this.status.set(await this.options.refreshStatus());
 	}
 
 	onunload(): void {
 		this.unsubscribe?.();
 		this.unsubscribe = null;
-		this.unmountWidget();
+		if (this.component) {
+			void unmount(this.component);
+			this.component = null;
+		}
+		this.containerEl.empty();
 	}
 }

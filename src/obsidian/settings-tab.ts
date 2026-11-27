@@ -1,20 +1,90 @@
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type ObsidianToAnkiPlugin from '../main';
+import { DEFAULT_SETTINGS, parseTagInput } from '../settings';
+import { messageOf } from '../utils/errors';
+
+interface ChoiceSettingOptions {
+	name: string;
+	desc: string;
+	values: string[];
+	value: string;
+	fallback: string;
+	bumpRevision?: boolean;
+	onChange(value: string): void;
+}
 
 export class SettingsTab extends PluginSettingTab {
 	private readonly plugin: ObsidianToAnkiPlugin;
+	private saveTimer: number | null = null;
+	private dirty = false;
+	private revisionPending = false;
 
 	constructor(app: App, plugin: ObsidianToAnkiPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
+		this.plugin.register(() => {
+			if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		});
 	}
 
-	private async save(bumpRevision = false): Promise<void> {
-		if (bumpRevision) {
+	private queueSave(bumpRevision = false): void {
+		this.dirty = true;
+		this.revisionPending = this.revisionPending || bumpRevision;
+		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		this.saveTimer = window.setTimeout(() => void this.flushSave(), 400);
+	}
+
+	private async flushSave(): Promise<void> {
+		if (this.saveTimer !== null) {
+			window.clearTimeout(this.saveTimer);
+			this.saveTimer = null;
+		}
+		if (!this.dirty) return;
+		this.dirty = false;
+		if (this.revisionPending) {
+			this.revisionPending = false;
 			this.plugin.settings.configRevision += 1;
 		}
-		await this.plugin.saveSettings();
-		this.plugin.service.refreshClient();
+		try {
+			await this.plugin.savePluginData();
+			this.plugin.service.refreshClient();
+		} catch (error) {
+			new Notice(`Could not save settings: ${messageOf(error)}`);
+		}
+	}
+
+	hide(): void {
+		void this.flushSave();
+	}
+
+	private addChoiceSetting(options: ChoiceSettingOptions): void {
+		const setting = new Setting(this.containerEl)
+			.setName(options.name)
+			.setDesc(options.desc);
+
+		if (options.values.length > 0) {
+			setting.addDropdown((dropdown) =>
+				dropdown
+					.addOptions(
+						Object.fromEntries(
+							options.values.map((value) => [value, value]),
+						),
+					)
+					.setValue(options.value)
+					.onChange((value) => {
+						options.onChange(value);
+						this.queueSave(options.bumpRevision);
+					}),
+			);
+			return;
+		}
+
+		setting.addText((text) =>
+			text.setValue(options.value).onChange((value) => {
+				options.onChange(value.trim() || options.fallback);
+				this.queueSave(options.bumpRevision);
+			}),
+		);
 	}
 
 	display(): void {
@@ -29,10 +99,10 @@ export class SettingsTab extends PluginSettingTab {
 			.addText((text) =>
 				text
 					.setValue(this.plugin.settings.endpoint)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.endpoint =
-							value.trim() || 'http://127.0.0.1:8765/api/v1';
-						await this.save();
+							value.trim() || DEFAULT_SETTINGS.endpoint;
+						this.queueSave();
 					}),
 			);
 
@@ -41,9 +111,9 @@ export class SettingsTab extends PluginSettingTab {
 			.setDesc('Optional. Leave blank when authentication is disabled.')
 			.addText((text) => {
 				text.inputEl.type = 'password';
-				text.setValue(this.plugin.settings.apiKey).onChange(async (value) => {
+				text.setValue(this.plugin.settings.apiKey).onChange((value) => {
 					this.plugin.settings.apiKey = value;
-					await this.save();
+					this.queueSave();
 				});
 			});
 
@@ -53,12 +123,9 @@ export class SettingsTab extends PluginSettingTab {
 			.addButton((button) =>
 				button.setButtonText('Test connection').onClick(async () => {
 					try {
-						const message = await this.plugin.service.testConnection();
-						new Notice(message);
+						new Notice(await this.plugin.service.testConnection());
 					} catch (error) {
-						new Notice(
-							error instanceof Error ? error.message : String(error),
-						);
+						new Notice(messageOf(error));
 					}
 				}),
 			);
@@ -66,56 +133,30 @@ export class SettingsTab extends PluginSettingTab {
 		new Setting(containerEl).setName('Defaults').setHeading();
 
 		const models = Object.keys(this.plugin.state.noteTypes).sort();
-		const modelSetting = new Setting(containerEl)
-			.setName('Default note type')
-			.setDesc('Used when a block does not set model.');
-		if (models.length > 0) {
-			modelSetting.addDropdown((dropdown) =>
-				dropdown
-					.addOptions(
-						Object.fromEntries(models.map((model) => [model, model])),
-					)
-					.setValue(this.plugin.settings.defaultModel)
-					.onChange(async (value) => {
-						this.plugin.settings.defaultModel = value;
-						await this.save(true);
-					}),
-			);
-		} else {
-			modelSetting.addText((text) =>
-				text
-					.setValue(this.plugin.settings.defaultModel)
-					.onChange(async (value) => {
-						this.plugin.settings.defaultModel = value.trim() || 'Basic';
-						await this.save(true);
-					}),
-			);
-		}
+		this.addChoiceSetting({
+			name: 'Default note type',
+			desc: 'Used when a block does not set model.',
+			values: models,
+			value: this.plugin.settings.defaultModel,
+			fallback: DEFAULT_SETTINGS.defaultModel,
+			bumpRevision: true,
+			onChange: (value) => {
+				this.plugin.settings.defaultModel = value;
+			},
+		});
 
 		const decks = Object.keys(this.plugin.state.decks).sort();
-		const deckSetting = new Setting(containerEl)
-			.setName('Default deck')
-			.setDesc('Used when a block does not set deck.');
-		if (decks.length > 0) {
-			deckSetting.addDropdown((dropdown) =>
-				dropdown
-					.addOptions(Object.fromEntries(decks.map((deck) => [deck, deck])))
-					.setValue(this.plugin.settings.defaultDeck)
-					.onChange(async (value) => {
-						this.plugin.settings.defaultDeck = value;
-						await this.save(true);
-					}),
-			);
-		} else {
-			deckSetting.addText((text) =>
-				text
-					.setValue(this.plugin.settings.defaultDeck)
-					.onChange(async (value) => {
-						this.plugin.settings.defaultDeck = value.trim() || 'Default';
-						await this.save(true);
-					}),
-			);
-		}
+		this.addChoiceSetting({
+			name: 'Default deck',
+			desc: 'Used when a block does not set deck.',
+			values: decks,
+			value: this.plugin.settings.defaultDeck,
+			fallback: DEFAULT_SETTINGS.defaultDeck,
+			bumpRevision: true,
+			onChange: (value) => {
+				this.plugin.settings.defaultDeck = value;
+			},
+		});
 
 		new Setting(containerEl)
 			.setName('Default tags')
@@ -123,12 +164,9 @@ export class SettingsTab extends PluginSettingTab {
 			.addText((text) =>
 				text
 					.setValue(this.plugin.settings.defaultTags.join(', '))
-					.onChange(async (value) => {
-						this.plugin.settings.defaultTags = value
-							.split(',')
-							.map((tag) => tag.trim())
-							.filter((tag) => tag.length > 0);
-						await this.save(true);
+					.onChange((value) => {
+						this.plugin.settings.defaultTags = parseTagInput(value);
+						this.queueSave(true);
 					}),
 			);
 
@@ -138,9 +176,9 @@ export class SettingsTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.createMissingDecks)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.createMissingDecks = value;
-						await this.save();
+						this.queueSave();
 					}),
 			);
 
@@ -150,9 +188,9 @@ export class SettingsTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.allowDuplicates)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.allowDuplicates = value;
-						await this.save();
+						this.queueSave();
 					}),
 			);
 
@@ -165,9 +203,9 @@ export class SettingsTab extends PluginSettingTab {
 				slider
 					.setLimits(1, 8, 1)
 					.setValue(this.plugin.settings.concurrency)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.concurrency = value;
-						await this.save();
+						this.queueSave();
 					}),
 			);
 
@@ -177,21 +215,21 @@ export class SettingsTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.recreateMissing)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.recreateMissing = value;
-						await this.save();
+						this.queueSave();
 					}),
 			);
 
 		new Setting(containerEl)
 			.setName('Debug logging')
-			.setDesc('Keep the envelope details in the developer console when debugging.')
+			.setDesc('Keep the request envelopes in the developer console when debugging.')
 			.addToggle((toggle) =>
 				toggle
 					.setValue(this.plugin.settings.debugLogging)
-					.onChange(async (value) => {
+					.onChange((value) => {
 						this.plugin.settings.debugLogging = value;
-						await this.save();
+						this.queueSave();
 					}),
 			);
 	}

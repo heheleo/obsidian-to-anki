@@ -10,7 +10,6 @@ export interface PlannedCreate {
 export interface PlannedUpdate {
 	card: ParsedCard;
 	cardId: string;
-	entry: CardEntry;
 	fieldDiff: FieldDiff;
 	tagsChanged: boolean;
 	deckChanged: boolean;
@@ -83,7 +82,6 @@ export function planSync(input: PlanInput): SyncPlan {
 		updates.push({
 			card: assignment.card,
 			cardId: entry.id,
-			entry,
 			fieldDiff: diffFields(assignment.card, entry),
 			tagsChanged: tagsChanged(assignment.card, entry),
 			deckChanged: assignment.card.deck !== entry.deck,
@@ -96,7 +94,7 @@ export function planSync(input: PlanInput): SyncPlan {
 		skipped,
 		needsReview,
 		modelErrors,
-		orphanedIds: [...input.orphanedIds],
-		ambiguous: [...input.ambiguous],
+		orphanedIds: input.orphanedIds,
+		ambiguous: input.ambiguous,
 	};
 }

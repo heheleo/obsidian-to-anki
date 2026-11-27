@@ -1,6 +1,8 @@
 import type { CardDraft, ParsedCard } from '../types';
 import { compileCloze } from './cloze';
 import { hashCard } from '../sync/hash';
+import { messageOf } from '../utils/errors';
+import { isRecord } from '../utils/guards';
 import {
 	normalizeTags,
 	resolveClozeField,
@@ -30,12 +32,8 @@ export interface ParsedFile {
 
 const RESERVED = new Set(['deck', 'model', 'tags']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+function cloneDefaults(defaults: CardDefaults): CardDefaults {
+	return { ...defaults, tags: [...defaults.tags] };
 }
 
 function frontmatterDefaults(
@@ -44,7 +42,7 @@ function frontmatterDefaults(
 	issues: ParseIssue[],
 ): CardDefaults {
 	const lines = text.split('\n');
-	if (lines[0]?.trim() !== '---') return { ...ctx.defaults, tags: [...ctx.defaults.tags] };
+	if (lines[0]?.trim() !== '---') return cloneDefaults(ctx.defaults);
 
 	let end = -1;
 	for (let i = 1; i < lines.length; i += 1) {
@@ -53,7 +51,7 @@ function frontmatterDefaults(
 			break;
 		}
 	}
-	if (end === -1) return { ...ctx.defaults, tags: [...ctx.defaults.tags] };
+	if (end === -1) return cloneDefaults(ctx.defaults);
 
 	const yaml = lines.slice(1, end).join('\n');
 	let parsed: unknown;
@@ -63,16 +61,12 @@ function frontmatterDefaults(
 		issues.push({
 			file: ctx.sourcePath,
 			line: 1,
-			message: `Invalid frontmatter: ${errorMessage(error)}`,
+			message: `Invalid frontmatter: ${messageOf(error)}`,
 		});
-		return { ...ctx.defaults, tags: [...ctx.defaults.tags] };
+		return cloneDefaults(ctx.defaults);
 	}
 
-	const defaults: CardDefaults = {
-		deck: ctx.defaults.deck,
-		model: ctx.defaults.model,
-		tags: [...ctx.defaults.tags],
-	};
+	const defaults = cloneDefaults(ctx.defaults);
 	if (!isRecord(parsed) || !isRecord(parsed.anki)) return defaults;
 
 	const anki = parsed.anki;
@@ -89,7 +83,7 @@ function frontmatterDefaults(
 			issues.push({
 				file: ctx.sourcePath,
 				line: 1,
-				message: errorMessage(error),
+				message: messageOf(error),
 			});
 		}
 	}
@@ -98,7 +92,6 @@ function frontmatterDefaults(
 
 interface Fence {
 	lineStart: number;
-	lineEnd: number;
 	body: string;
 }
 
@@ -114,13 +107,12 @@ function findFences(text: string, file: string, issues: ParseIssue[]): Fence[] {
 
 		const fence = open[1]!;
 		const character = fence[0]!;
+		const closing = new RegExp(
+			`^\\s{0,3}${character}{${fence.length},}\\s*$`,
+		);
 		let close = -1;
 		for (let j = i + 1; j < lines.length; j += 1) {
-			const candidate = lines[j] ?? '';
-			const closeMatch = new RegExp(
-				`^\\s{0,3}${character}{${fence.length},}\\s*$`,
-			).test(candidate);
-			if (closeMatch) {
+			if (closing.test(lines[j] ?? '')) {
 				close = j;
 				break;
 			}
@@ -137,7 +129,6 @@ function findFences(text: string, file: string, issues: ParseIssue[]): Fence[] {
 
 		fences.push({
 			lineStart: i + 1,
-			lineEnd: close + 1,
 			body: lines.slice(i + 1, close).join('\n'),
 		});
 		i = close;
@@ -190,7 +181,7 @@ function blockValues(
 			issues.push({
 				file: ctx.sourcePath,
 				line,
-				message: errorMessage(error),
+				message: messageOf(error),
 			});
 			return null;
 		}
@@ -243,7 +234,7 @@ export async function parseNoteFile(
 			issues.push({
 				file: ctx.sourcePath,
 				line: fence.lineStart,
-				message: `Invalid YAML: ${errorMessage(error)}`,
+				message: `Invalid YAML: ${messageOf(error)}`,
 			});
 			continue;
 		}
@@ -297,13 +288,11 @@ export async function parseNoteFile(
 		const draft: CardDraft = {
 			file: ctx.sourcePath,
 			lineStart: fence.lineStart,
-			lineEnd: fence.lineEnd,
 			model: values.model.name,
 			deck: values.deck,
 			tags: values.tags,
 			kind: values.model.kind,
 			fieldNames: [...values.model.fields],
-			rawFields: values.rawFields,
 			fields,
 			preview: previewOf(fields, values.model.fields),
 		};

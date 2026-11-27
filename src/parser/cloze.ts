@@ -17,6 +17,12 @@ type Part =
 
 const ESCAPABLE = new Set(['{', '}', '|', '\\']);
 
+const MATH_DELIMITERS: Array<{ open: string; close: string }> = [
+	{ open: '$$', close: '$$' },
+	{ open: '\\(', close: '\\)' },
+	{ open: '\\[', close: '\\]' },
+];
+
 function unescape(value: string): string {
 	let result = '';
 	for (let i = 0; i < value.length; i += 1) {
@@ -120,16 +126,18 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 			continue;
 		}
 
-		if (source.startsWith('$$', i) || source.startsWith('\\(', i) || source.startsWith('\\[', i)) {
-			const close = source.startsWith('$$', i) ? '$$' : source.startsWith('\\(', i) ? '\\)' : '\\]';
+		const math = MATH_DELIMITERS.find((delimiter) =>
+			source.startsWith(delimiter.open, i),
+		);
+		if (math) {
 			const start = i;
-			const next = source.indexOf(close, i + 2);
+			const next = source.indexOf(math.close, i + math.open.length);
 			if (next === -1) {
-				text += source.slice(i, i + 2);
-				i += 2;
+				text += math.open;
+				i += math.open.length;
 				continue;
 			}
-			i = next + close.length;
+			i = next + math.close.length;
 			text += source.slice(start, i);
 			continue;
 		}
@@ -243,12 +251,10 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 
 export function compileCloze(source: string): ClozeCompilation {
 	const { parts, issues } = scan(source);
-	const reserved = new Set<number>();
 	const used = new Set<number>();
 
 	for (const part of parts) {
 		if (part.type === 'marker' && part.marker.explicit !== null) {
-			reserved.add(part.marker.explicit);
 			used.add(part.marker.explicit);
 		}
 	}
@@ -272,7 +278,7 @@ export function compileCloze(source: string): ClozeCompilation {
 		if (part.marker.explicit !== null) {
 			group = part.marker.explicit;
 		} else {
-			while (reserved.has(nextAuto) || used.has(nextAuto)) nextAuto += 1;
+			while (used.has(nextAuto)) nextAuto += 1;
 			group = nextAuto;
 			used.add(group);
 			nextAuto += 1;

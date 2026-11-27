@@ -1,40 +1,13 @@
-import type { AnkiClient } from '../anki/client';
+import type { AnkiNote, NoteInput } from '../anki/types';
 import { AnkiConnectError } from '../anki/errors';
-import type {
-	AnkiNote,
-	CardMoveItem,
-	NoteCreationItem,
-	NoteDeleteItem,
-	NoteInput,
-} from '../anki/types';
-import type { PluginSettings } from '../settings';
-import type {
-	CardEntry,
-	ErrorKind,
-	ParsedCard,
-	PersistedState,
-} from '../types';
+import type { CardEntry, ErrorKind, ParsedCard, PersistedState } from '../types';
 import type { Ambiguity } from './matcher';
 import type { PlannedCreate, PlannedUpdate, SyncPlan } from './plan';
+import type { SyncAnki } from './anki-adapter';
+import { messageOf } from '../utils/errors';
 import { runPool } from '../utils/pool';
 
-export interface SyncAnki {
-	ensureSession(): Promise<void>;
-	ensureDecks(names: string[], createMissing: boolean): Promise<void>;
-	createNotes(notes: NoteInput[]): Promise<NoteCreationItem[]>;
-	updateNote(
-		id: string,
-		patch: { fields?: Record<string, string>; tags?: string[] },
-	): Promise<AnkiNote>;
-	moveCards(ids: string[], deck: string): Promise<CardMoveItem[]>;
-	deleteNotes(ids: string[]): Promise<NoteDeleteItem[]>;
-}
-
-export interface SyncProgress {
-	phase: string;
-	completed: number;
-	total: number;
-}
+export type { SyncAnki } from './anki-adapter';
 
 export interface SyncRuntime {
 	client: SyncAnki;
@@ -42,8 +15,7 @@ export interface SyncRuntime {
 	save(): Promise<void>;
 	now(): number;
 	concurrency: number;
-	progress(event: SyncProgress): void;
-	recreateMissing?: boolean;
+	recreateMissing: boolean;
 }
 
 export interface SyncError {
@@ -62,6 +34,19 @@ export interface SyncResult {
 	ambiguous: Ambiguity[];
 	errors: SyncError[];
 }
+
+const CREATE_BATCH_SIZE = 50;
+
+const ERROR_KINDS: Record<string, ErrorKind> = {
+	unknownOutcome: 'unknownOutcome',
+	conflict: 'conflict',
+	editorConflict: 'conflict',
+	notFound: 'validation',
+	unsupportedCapability: 'unsupported',
+	staleSession: 'connection',
+	busy: 'connection',
+	validationFailed: 'validation',
+};
 
 function emptyResult(): SyncResult {
 	return {
@@ -139,24 +124,26 @@ function setSynced(entry: CardEntry, card: ParsedCard, now: number): void {
 }
 
 function errorKindOf(error: unknown): ErrorKind {
-	if (error instanceof AnkiConnectError) {
-		if (error.type === 'unknownOutcome') return 'unknownOutcome';
-		if (error.type === 'conflict' || error.type === 'editorConflict') {
-			return 'conflict';
-		}
-		if (error.type === 'notFound') return 'validation';
-		if (error.type === 'unsupportedCapability') return 'unsupported';
-		if (error.type === 'staleSession' || error.type === 'busy') {
-			return 'connection';
-		}
-		if (error.type === 'validationFailed') return 'validation';
+	if (!(error instanceof AnkiConnectError) || error.type === null) {
 		return 'connection';
 	}
-	return 'connection';
+	return ERROR_KINDS[error.type] ?? 'connection';
 }
 
-function errorMessageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+function recordFailure(
+	result: SyncResult,
+	entry: CardEntry,
+	kind: ErrorKind,
+	message: string,
+): void {
+	setError(entry, kind, message);
+	if (kind === 'unknownOutcome') {
+		result.needsReview += 1;
+		result.needsReviewIds.push(entry.id);
+		return;
+	}
+	result.failed += 1;
+	result.errors.push({ cardId: entry.id, message });
 }
 
 function groupCreates(
@@ -181,7 +168,7 @@ export async function executePlan(
 	result.needsReview = plan.needsReview.length;
 	result.needsReviewIds = [...plan.needsReview];
 	result.orphaned = plan.orphanedIds.length;
-	result.ambiguous = [...plan.ambiguous];
+	result.ambiguous = plan.ambiguous;
 
 	for (const cardId of plan.orphanedIds) {
 		const entry = runtime.state.cards[cardId];
@@ -190,12 +177,7 @@ export async function executePlan(
 	for (const modelError of plan.modelErrors) {
 		const entry = runtime.state.cards[modelError.cardId];
 		if (entry) {
-			setError(entry, 'modelChange', modelError.reason);
-			result.failed += 1;
-			result.errors.push({
-				cardId: entry.id,
-				message: modelError.reason,
-			});
+			recordFailure(result, entry, 'modelChange', modelError.reason);
 		}
 	}
 
@@ -205,34 +187,30 @@ export async function executePlan(
 		if (update.deckChanged) deckNames.add(update.card.deck);
 	}
 	try {
-		await runtime.client.ensureSession();
+		if (plan.creates.length > 0 || plan.updates.length > 0) {
+			await runtime.client.ensureSession();
+		}
 		if (deckNames.size > 0) {
-			await runtime.client.ensureDecks([...deckNames], true);
+			await runtime.client.ensureDecks([...deckNames]);
 		}
 	} catch (error) {
 		const kind = errorKindOf(error);
-		const message = errorMessageOf(error);
+		const message = messageOf(error);
 		for (const create of plan.creates) {
 			const entry = ensureEntry(runtime.state, create.card, create.cardId);
-			setError(entry, kind, message);
-			result.failed += 1;
-			result.errors.push({ cardId: create.cardId, message });
+			recordFailure(result, entry, kind, message);
 		}
 		for (const update of plan.updates) {
 			const entry = runtime.state.cards[update.cardId];
-			if (entry) setError(entry, kind, message);
-			result.failed += 1;
-			result.errors.push({ cardId: update.cardId, message });
+			if (entry) recordFailure(result, entry, kind, message);
 		}
 		await runtime.save();
 		return result;
 	}
 
-	const totalCreates = plan.creates.length;
-	let processedCreates = 0;
 	for (const group of groupCreates(plan.creates).values()) {
-		for (let offset = 0; offset < group.length; offset += 50) {
-			const chunk = group.slice(offset, offset + 50);
+		for (let offset = 0; offset < group.length; offset += CREATE_BATCH_SIZE) {
+			const chunk = group.slice(offset, offset + CREATE_BATCH_SIZE);
 			const entries = chunk.map((create) =>
 				ensureEntry(runtime.state, create.card, create.cardId),
 			);
@@ -241,23 +219,16 @@ export async function executePlan(
 				const items = await runtime.client.createNotes(
 					chunk.map((create) => noteInput(create.card)),
 				);
+				const byIndex = new Map(items.map((item) => [item.index, item]));
 				for (const [index, create] of chunk.entries()) {
 					const entry = entries[index]!;
-					const item = items.find((candidate) => candidate.index === index);
-					if (!item || item.error) {
-						setError(
-							entry,
-							'validation',
-							item?.error?.message ?? 'Anki did not return a result',
-						);
-						result.failed += 1;
-						result.errors.push({
-							cardId: create.cardId,
-							message: entry.error ?? 'Anki did not return a result',
-						});
+					const item = byIndex.get(index);
+					if (!item?.result) {
+						const message =
+							item?.error?.message ?? 'Anki did not return a result';
+						recordFailure(result, entry, 'validation', message);
 						continue;
 					}
-					if (!item.result) continue;
 					entry.noteId = item.result.noteId;
 					entry.cardIds = [...item.result.cardIds];
 					setSynced(entry, create.card, runtime.now());
@@ -266,45 +237,44 @@ export async function executePlan(
 				await runtime.save();
 			} catch (error) {
 				const kind = errorKindOf(error);
-				const message = errorMessageOf(error);
+				const message = messageOf(error);
 				for (const entry of entries) {
-					setError(entry, kind, message);
-				}
-				if (kind === 'unknownOutcome') {
-					result.needsReview += chunk.length;
-					for (const entry of entries) result.needsReviewIds.push(entry.id);
-				} else {
-					result.failed += chunk.length;
-					for (const create of chunk) {
-						result.errors.push({ cardId: create.cardId, message });
-					}
+					recordFailure(result, entry, kind, message);
 				}
 				await runtime.save();
 			}
-
-			processedCreates += chunk.length;
-			runtime.progress({
-				phase: 'create',
-				completed: processedCreates,
-				total: totalCreates,
-			});
 		}
 	}
 
-	let processedUpdates = 0;
-	const totalUpdates = plan.updates.length;
-	await runPool(plan.updates, runtime.concurrency, async (update) => {
-		await syncUpdate(update, runtime, result);
-		processedUpdates += 1;
-		runtime.progress({
-			phase: 'update',
-			completed: processedUpdates,
-			total: totalUpdates,
-		});
-	});
+	await runPool(plan.updates, runtime.concurrency, (update) =>
+		syncUpdate(update, runtime, result),
+	);
 	await runtime.save();
 
 	return result;
+}
+
+async function recreateMissingNote(
+	update: PlannedUpdate,
+	runtime: SyncRuntime,
+	entry: CardEntry,
+	result: SyncResult,
+): Promise<void> {
+	try {
+		const items = await runtime.client.createNotes([noteInput(update.card)]);
+		const item = items.find((candidate) => candidate.index === 0);
+		if (!item?.result) {
+			throw new AnkiConnectError('Anki did not return a result', {
+				type: 'validationFailed',
+			});
+		}
+		entry.noteId = item.result.noteId;
+		entry.cardIds = [...item.result.cardIds];
+		setSynced(entry, update.card, runtime.now());
+		result.created += 1;
+	} catch (error) {
+		recordFailure(result, entry, errorKindOf(error), messageOf(error));
+	}
 }
 
 async function syncUpdate(
@@ -348,35 +318,9 @@ async function syncUpdate(
 			if (
 				error instanceof AnkiConnectError &&
 				error.type === 'notFound' &&
-				runtime.recreateMissing !== false
+				runtime.recreateMissing
 			) {
-				try {
-					const created = await runtime.client.createNotes([
-						noteInput(update.card),
-					]);
-					const item = created.find((candidate) => candidate.index === 0);
-					if (!item?.result) {
-						throw new AnkiConnectError('Anki did not return a result', {
-							type: 'validationFailed',
-						});
-					}
-					entry.noteId = item.result.noteId;
-					entry.cardIds = [...item.result.cardIds];
-					setSynced(entry, update.card, runtime.now());
-					result.created += 1;
-				} catch (recreateError) {
-					const recreateKind = errorKindOf(recreateError);
-					setError(entry, recreateKind, errorMessageOf(recreateError));
-					if (recreateKind === 'unknownOutcome') {
-						result.needsReview += 1;
-					} else {
-						result.failed += 1;
-						result.errors.push({
-							cardId: update.cardId,
-							message: errorMessageOf(recreateError),
-						});
-					}
-				}
+				await recreateMissingNote(update, runtime, entry, result);
 				return;
 			}
 			throw error;
@@ -399,51 +343,6 @@ async function syncUpdate(
 		setSynced(entry, update.card, runtime.now());
 		result.updated += 1;
 	} catch (error) {
-		const kind = errorKindOf(error);
-		setError(entry, kind, errorMessageOf(error));
-		if (kind === 'unknownOutcome') {
-			result.needsReview += 1;
-			result.needsReviewIds.push(update.cardId);
-		} else {
-			result.failed += 1;
-			result.errors.push({
-				cardId: update.cardId,
-				message: errorMessageOf(error),
-			});
-		}
+		recordFailure(result, entry, errorKindOf(error), messageOf(error));
 	}
-}
-
-export function createSyncAnki(
-	client: AnkiClient,
-	settings: PluginSettings,
-): SyncAnki {
-	return {
-		async ensureSession() {
-			if (client.cachedSession === null) await client.connect();
-		},
-		async ensureDecks(names, createMissing) {
-			if (names.length === 0) return;
-			const existing = new Set((await client.listDecks()).map((deck) => deck.name));
-			for (const name of names) {
-				if (existing.has(name)) continue;
-				if (!createMissing || !settings.createMissingDecks) {
-					throw new AnkiConnectError(`Deck "${name}" does not exist`, {
-						type: 'notFound',
-					});
-				}
-				await client.createDeck(name);
-			}
-		},
-		createNotes: (notes) =>
-			client.createNotes(
-				notes.map((note) => ({
-					...note,
-					duplicates: { allow: settings.allowDuplicates },
-				})),
-			),
-		updateNote: (id, patch) => client.updateNote(id, patch),
-		moveCards: (ids, deck) => client.moveCards(ids, deck),
-		deleteNotes: (ids) => client.deleteNotes(ids),
-	};
 }

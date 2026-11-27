@@ -12,7 +12,6 @@ export interface ResolveInput {
 export interface ResolvedCard {
 	card: ParsedCard | null;
 	cardId: string | null;
-	confidence: 'exact' | 'inferred' | 'none';
 }
 
 export function resolveCard(input: ResolveInput): ResolvedCard {
@@ -29,23 +28,15 @@ export function resolveCard(input: ResolveInput): ResolvedCard {
 		(candidate) => candidate.card.lineStart === input.lineStart,
 	);
 	if (assignment) {
-		return {
-			card: assignment.card,
-			cardId: assignment.cardId,
-			confidence: assignment.confidence,
-		};
+		return { card: assignment.card, cardId: assignment.cardId };
 	}
 
 	const newCard = result.newCards.find(
 		(candidate) => candidate.card.lineStart === input.lineStart,
 	);
 	if (newCard) {
-		return {
-			card: newCard.card,
-			cardId: newCard.cardId,
-			confidence: 'inferred',
-		};
+		return { card: newCard.card, cardId: newCard.cardId };
 	}
 
-	return { card: null, cardId: null, confidence: 'none' };
+	return { card: null, cardId: null };
 }

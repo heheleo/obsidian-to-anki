@@ -1,6 +1,7 @@
+import { isRecord } from '../utils/guards';
 import type {
 	CardEntry,
-	CardStatus,
+	PersistedStatus,
 	CachedDeck,
 	CachedNoteType,
 	ErrorKind,
@@ -8,9 +9,8 @@ import type {
 	PersistedState,
 } from '../types';
 
-const STATUSES = new Set<CardStatus>([
+const STATUSES = new Set<PersistedStatus>([
 	'new',
-	'modified',
 	'synced',
 	'error',
 	'needsReview',
@@ -25,10 +25,6 @@ const ERROR_KINDS = new Set<ErrorKind>([
 	'modelChange',
 	'unsupported',
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function stringArray(value: unknown): string[] | null {
 	if (!Array.isArray(value)) return null;
@@ -60,7 +56,6 @@ function normalizeFile(value: unknown, path: string): FileEntry | null {
 		size: value.size,
 		order,
 		hashes,
-		...(value.partial === true ? { partial: true } : {}),
 	};
 }
 
@@ -89,7 +84,7 @@ function normalizeCard(value: unknown): CardEntry | null {
 		return null;
 	}
 	if (value.error !== null && typeof value.error !== 'string') return null;
-	if (!STATUSES.has(value.status as CardStatus)) return null;
+	if (!STATUSES.has(value.status as PersistedStatus)) return null;
 	if (
 		value.errorKind !== null &&
 		!ERROR_KINDS.has(value.errorKind as ErrorKind)
@@ -108,9 +103,9 @@ function normalizeCard(value: unknown): CardEntry | null {
 		syncedHash: value.syncedHash,
 		syncedFieldHashes,
 		syncedTags,
-		status: value.status as CardStatus,
+		status: value.status as PersistedStatus,
 		error: value.error,
-		errorKind: (value.errorKind as ErrorKind | null) ?? null,
+		errorKind: (value.errorKind as ErrorKind | null),
 		lastSyncedAt: value.lastSyncedAt,
 		preview: value.preview,
 	};

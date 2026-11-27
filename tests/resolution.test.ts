@@ -24,7 +24,7 @@ test('resolves a block by line after an insertion', () => {
 		generateId: () => 'x',
 	});
 	expect(result.cardId).toBe('a');
-	expect(result.confidence).toBe('exact');
+	expect(result.card?.fields.Front).toBe('A');
 });
 
 test('returns none for an unmatched block', () => {
@@ -36,5 +36,5 @@ test('returns none for an unmatched block', () => {
 		state,
 		generateId: () => 'x',
 	});
-	expect(result.confidence).toBe('none');
+	expect(result.cardId).toBeNull();
 });

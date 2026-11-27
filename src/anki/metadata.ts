@@ -22,16 +22,18 @@ export async function refreshMetadata(
 ): Promise<void> {
 	const summaries = await client.listNoteTypes();
 	const noteTypes: Record<string, CachedNoteType> = {};
-	for (const summary of summaries) {
-		const noteType = await client.getNoteType(summary.name);
-		noteTypes[noteType.name] = {
-			id: noteType.id,
-			name: noteType.name,
-			kind: noteType.kind,
-			fields: noteType.fields.map((field) => field.name),
-			clozeField: clozeFieldOf(noteType),
-		};
-	}
+	await Promise.all(
+		summaries.map(async (summary) => {
+			const noteType = await client.getNoteType(summary.name);
+			noteTypes[noteType.name] = {
+				id: noteType.id,
+				name: noteType.name,
+				kind: noteType.kind,
+				fields: noteType.fields.map((field) => field.name),
+				clozeField: clozeFieldOf(noteType),
+			};
+		}),
+	);
 
 	const decks = await client.listDecks();
 	state.noteTypes = noteTypes;

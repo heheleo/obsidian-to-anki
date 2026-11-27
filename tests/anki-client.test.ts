@@ -3,10 +3,13 @@ import { AnkiClient, type AnkiClientConfig } from '../src/anki/client';
 import { AnkiConnectError } from '../src/anki/errors';
 import type { AnkiTransport, TransportRequest } from '../src/anki/types';
 
-const makeClient = (config: Omit<AnkiClientConfig, 'timer'>): AnkiClient =>
+const makeClient = (
+	config: Omit<AnkiClientConfig, 'timer' | 'clearTimer'>,
+): AnkiClient =>
 	new AnkiClient({
 		...config,
 		timer: (handler, milliseconds) => setTimeout(handler, milliseconds),
+		clearTimer: (timerId) => clearTimeout(timerId),
 	});
 
 function fakeTransport(
@@ -45,6 +48,33 @@ test('sends a JSON-RPC 2.0 envelope with named params', async () => {
 		params: {},
 	});
 	expect(transport.requests[0]!.headers.Authorization).toBe('Bearer secret');
+});
+
+test('debug logging writes envelopes to the console', async () => {
+	const transport = fakeTransport([
+		{
+			jsonrpc: '2.0',
+			id: 1,
+			result: { apiMajor: 1, ankiVersion: '25.1', methods: [], limits: {} },
+		},
+	]);
+	const client = makeClient({
+		endpoint: 'http://x/api/v1',
+		apiKey: null,
+		transport,
+		debug: true,
+	});
+	const messages: unknown[][] = [];
+	const original = console.debug;
+	console.debug = (...args: unknown[]) => {
+		messages.push(args);
+	};
+	try {
+		await client.describe();
+	} finally {
+		console.debug = original;
+	}
+	expect(messages.length).toBeGreaterThan(0);
 });
 
 test('rejects a non-v1 API major', async () => {
