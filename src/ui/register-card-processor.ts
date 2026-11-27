@@ -6,10 +6,10 @@ import { CardWidgetChild } from './CardWidgetChild';
 
 export interface CardProcessorDeps {
 	parseContextFor(path: string): Promise<ParseContext>;
-	resolveCard(path: string, lineStart: number): ResolvedCard;
+	resolveCard(path: string, lineStart: number): Promise<ResolvedCard>;
 	syncCard(path: string, lineStart: number): Promise<void>;
 	openInAnki(cardId: string): Promise<void>;
-	statusFor(path: string, lineStart: number): CardStatus | 'unvalidated';
+	statusFor(path: string, lineStart: number): Promise<CardStatus | 'unvalidated'>;
 	subscribe(listener: () => void): () => void;
 }
 
@@ -35,11 +35,19 @@ export function registerCardProcessor(
 				return;
 			}
 
+			if (context.noteTypes.size === 0) {
+				el.createDiv({
+					cls: 'anki-card-error',
+					text: 'Connect to Anki to validate this card.',
+				});
+				return;
+			}
+
 			const parsed = await parseNoteFile(
 				`\`\`\`anki\n${source}\n\`\`\``,
 				{ ...context, sourcePath: file },
 			);
-			const resolved = deps.resolveCard(file, lineStart);
+			const resolved = await deps.resolveCard(file, lineStart);
 			const card = resolved.card ?? parsed.cards[0];
 			if (!card) {
 				el.createDiv({
@@ -50,7 +58,7 @@ export function registerCardProcessor(
 			}
 
 			card.lineStart = lineStart;
-			const status = deps.statusFor(file, lineStart);
+			const status = await deps.statusFor(file, lineStart);
 			const message =
 				parsed.issues[0]?.message ??
 				(status === 'unvalidated'

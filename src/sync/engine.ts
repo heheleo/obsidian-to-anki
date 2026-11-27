@@ -274,7 +274,7 @@ export async function executePlan(
 			total: totalUpdates,
 		});
 	});
-	if (plan.updates.length > 0) await runtime.save();
+	await runtime.save();
 
 	return result;
 }
@@ -318,17 +318,33 @@ async function syncUpdate(
 				error.type === 'notFound' &&
 				runtime.recreateMissing !== false
 			) {
-				const created = await runtime.client.createNotes([
-					noteInput(update.card),
-				]);
-				const item = created.find((candidate) => candidate.index === 0);
-				if (!item?.result) {
-					throw error;
+				try {
+					const created = await runtime.client.createNotes([
+						noteInput(update.card),
+					]);
+					const item = created.find((candidate) => candidate.index === 0);
+					if (!item?.result) {
+						throw new AnkiConnectError('Anki did not return a result', {
+							type: 'validationFailed',
+						});
+					}
+					entry.noteId = item.result.noteId;
+					entry.cardIds = [...item.result.cardIds];
+					setSynced(entry, update.card, runtime.now());
+					result.created += 1;
+				} catch (recreateError) {
+					const recreateKind = errorKindOf(recreateError);
+					setError(entry, recreateKind, errorMessageOf(recreateError));
+					if (recreateKind === 'unknownOutcome') {
+						result.needsReview += 1;
+					} else {
+						result.failed += 1;
+						result.errors.push({
+							cardId: update.cardId,
+							message: errorMessageOf(recreateError),
+						});
+					}
 				}
-				entry.noteId = item.result.noteId;
-				entry.cardIds = [...item.result.cardIds];
-				setSynced(entry, update.card, runtime.now());
-				result.created += 1;
 				return;
 			}
 			throw error;
@@ -376,7 +392,13 @@ export function createSyncAnki(
 				await client.createDeck(name);
 			}
 		},
-		createNotes: (notes) => client.createNotes(notes),
+		createNotes: (notes) =>
+			client.createNotes(
+				notes.map((note) => ({
+					...note,
+					duplicates: { allow: settings.allowDuplicates },
+				})),
+			),
 		updateNote: (id, patch) => client.updateNote(id, patch),
 		moveCards: (ids, deck) => client.moveCards(ids, deck),
 		deleteNotes: (ids) => client.deleteNotes(ids),

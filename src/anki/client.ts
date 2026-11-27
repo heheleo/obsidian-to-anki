@@ -271,7 +271,7 @@ export class AnkiClient {
 	async createNotes(notes: NoteInput[]): Promise<NoteCreationItem[]> {
 		const prepared = notes.map((note) => ({
 			...note,
-			duplicates: { allow: true },
+			duplicates: note.duplicates ?? { allow: true },
 		}));
 		const result = await this.call<{ items: NoteCreationItem[] }>(
 			'notes.createMany',

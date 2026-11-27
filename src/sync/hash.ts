@@ -28,6 +28,17 @@ function normalizedFields(
 	return result;
 }
 
+export async function hashFields(
+	fields: Record<string, string>,
+): Promise<Record<string, string>> {
+	const normalized = normalizedFields(fields);
+	const hashes: Record<string, string> = {};
+	for (const [name, value] of Object.entries(normalized)) {
+		hashes[name] = await sha256(value);
+	}
+	return hashes;
+}
+
 export async function hashCard(card: CardDraft): Promise<CardHashes> {
 	const tags = Array.from(
 		new Set(
@@ -42,10 +53,5 @@ export async function hashCard(card: CardDraft): Promise<CardHashes> {
 		fields,
 	});
 
-	const fieldHashes: Record<string, string> = {};
-	for (const [name, value] of Object.entries(fields)) {
-		fieldHashes[name] = await sha256(value);
-	}
-
-	return { hash: await sha256(canonical), fieldHashes };
+	return { hash: await sha256(canonical), fieldHashes: await hashFields(fields) };
 }
