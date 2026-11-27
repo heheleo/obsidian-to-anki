@@ -7,11 +7,11 @@ export default defineConfig(
 		'node_modules',
 		'dist',
 		'esbuild.config.mjs',
-		'version-bump.mjs',
+		'version-bump.ts',
 		'versions.json',
 		'main.js',
 		'package.json',
-		'package-lock.json',
+		'bun.lock',
 		'tsconfig.json',
 	]),
 	{

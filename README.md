@@ -20,12 +20,12 @@ Quick starting guide for new plugin devs:
 - Check if [someone already developed a plugin for what you want](https://obsidian.md/plugins)! There might be an existing plugin similar enough that you can partner up with.
 - Make a copy of this repo as a template with the "Use this template" button (login to GitHub if you don't see it).
 - Clone your repo to a local development folder. For convenience, you can place this folder in your `.obsidian/plugins/your-plugin-name` folder.
-- Install NodeJS, then run `npm i` in the command line under your repo folder.
-- Run `npm run dev` to compile your plugin from `src/main.ts` to `main.js`.
+- Install [Bun](https://bun.sh), then run `bun install` in the command line under your repo folder.
+- Run `bun run dev` to compile your plugin from `src/main.ts` to `main.js`.
 - Make changes to `src/main.ts` (or create new `.ts` files). Those changes should be automatically compiled into `main.js`.
 - Reload Obsidian to load the new version of your plugin.
 - Enable plugin in settings window.
-- For updates to the Obsidian API run `npm update` in the command line under your repo folder.
+- For updates to the Obsidian API run `bun update` in the command line under your repo folder.
 
 ## Releasing new releases
 
@@ -35,8 +35,9 @@ Quick starting guide for new plugin devs:
 - Upload the files `manifest.json`, `main.js`, `styles.css` as binary attachments. Note: The manifest.json file must be in two places, first the root path of your repository and also in the release.
 - Publish the release.
 
-> You can simplify the version bump process by running `npm version patch`, `npm version minor` or `npm version major` after updating `minAppVersion` manually in `manifest.json`.
-> The command will bump version in `manifest.json` and `package.json`, and add the entry for the new version to `versions.json`
+> You can simplify the version bump process by running `bun run bump patch`, `bun run bump minor` or `bun run bump major` after updating `minAppVersion` manually in `manifest.json`.
+> The command will bump the version in `package.json` and `manifest.json`, add the entry for the new version to `versions.json`, and create a git tag without a leading `v` (as required by Obsidian).
+> Use `bun run bump` rather than `bun pm version`, because Bun's built-in version command creates tags prefixed with `v`.
 
 ## Adding your plugin to the community plugin list
 
@@ -48,9 +49,9 @@ Quick starting guide for new plugin devs:
 ## How to use
 
 - Clone this repo.
-- Make sure your NodeJS is at least v18 (`node --version`).
-- `npm i` to install dependencies.
-- `npm run dev` to start compilation in watch mode.
+- Install [Bun](https://bun.sh) (`bun --version`).
+- `bun install` to install dependencies.
+- `bun run dev` to start compilation in watch mode.
 
 ## Manually installing the plugin
 
@@ -59,7 +60,7 @@ Quick starting guide for new plugin devs:
 ## Improve code quality with eslint
 
 - [ESLint](https://eslint.org/) is a tool that analyzes your code to quickly find problems. You can run ESLint against your plugin to find common bugs and ways to improve your code.
-- This project already has eslint preconfigured, you can invoke a check by running`npm run lint`
+- This project already has eslint preconfigured, you can invoke a check by running `bun run lint`
 - Together with a custom eslint [plugin](https://github.com/obsidianmd/eslint-plugin) for Obsidan specific code guidelines.
 - A GitHub action is preconfigured to automatically lint every commit on all branches.
 
