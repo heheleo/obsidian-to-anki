@@ -244,7 +244,7 @@ git commit -m "feat: compile single-brace cloze shorthand to Anki syntax"
 - Create: `tests/source.test.ts`
 
 **Interfaces:**
-- Produces: the `ParsedCard`, `CardDraft`, `CardEntry`, `FileEntry`, `PersistedState`, `CachedNoteType`, and `CachedDeck` types from spec §8.3, plus `ParsedCard extends CardDraft { hash: string; fieldHashes: Record<string, string> }`.
+- Produces: the `ParsedCard`, `CardDraft`, `CardEntry`, `FileEntry`, `PersistedState`, `CachedNoteType`, and `CachedDeck` types from spec §8.3, plus `ParsedCard extends CardDraft { hash: string; fieldHashes: Record<string, string> }` and `CardStatus = CardEntry['status']`.
 - Produces: `PluginSettings`, `DEFAULT_SETTINGS`, `normalizeSettings(raw: unknown): PluginSettings`
 - Produces: `CardHashes { hash: string; fieldHashes: Record<string, string> }`
 - Produces: `hashCard(card: CardDraft): Promise<CardHashes>`
@@ -347,6 +347,7 @@ Expected: FAIL because the modules are missing.
   	hash: string;
   	fieldHashes: Record<string, string>;
   }
+  export type CardStatus = CardEntry['status'];
   ```
 - `tests/helpers.ts`:
   ```ts
@@ -529,6 +530,8 @@ git commit -m "feat: parse anki blocks and validate note fields"
 - Produces: `NewAssignment { card: ParsedCard; cardId: string }`
 - Produces: `Ambiguity { file: string; lineStart: number; reason: string }`
 - Produces: `MatchFileResult { assignments; newCards; orphanedIds; ambiguous; nextFile }`
+- Produces: `MatchVaultResult { files: Record<string, MatchFileResult>; transfers: Transfer[]; orphanedIds: string[]; ambiguous: Ambiguity[] }`
+- Produces: `Transfer { cardId: string; fromFile: string; toFile: string }`
 - `MatchFileInput { file: string; cards: ParsedCard[]; previous?: FileEntry; cardsById: Record<string, CardEntry>; fullyValid: boolean; generateId(): string }`
 - `MatchVaultInput { files: Array<{ file: string; cards: ParsedCard[]; fullyValid: boolean }>; state: PersistedState; generateId(): string }`
 - `ResolveInput { file: string; lineStart: number; cards: ParsedCard[]; state: PersistedState; generateId(): string }`
@@ -846,6 +849,7 @@ git commit -m "feat: plan minimal Anki creates and updates"
 - Produces: `SyncRuntime { client: SyncAnki; state: PersistedState; save(): Promise<void>; now(): number; concurrency: number; progress(event: SyncProgress): void }`
 - Produces: `executePlan(plan: SyncPlan, runtime: SyncRuntime): Promise<SyncResult>`
 - Produces: `SyncResult { created; updated; skipped; failed; needsReview; orphaned; errors: SyncError[] }`
+- Produces: `SyncError { cardId: string | null; message: string }`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -919,7 +923,7 @@ Expected: FAIL because the modules are missing.
 - [ ] **Step 3: Implement the executor**
 
 - `pool.ts`: generic worker pool preserving input order.
-- `engine.ts`: ensure session/decks; group creates by model+deck and send batches of 50; map per-item results to local card IDs; persist after each successful batch; run updates through the pool; compute field/tag patches; move cards when the deck changed; map errors to `error`/`needsReview`; never retry unknown-outcome writes; emit progress events.
+- `engine.ts`: ensure session/decks; for every `plan.creates` item, create its `CardEntry` in state when absent; group creates by model+deck and send batches of 50; map per-item results to local card IDs; persist after each successful batch; run updates through the pool; compute field/tag patches; move cards when the deck changed; map errors to `error`/`needsReview`; never retry unknown-outcome writes; emit progress events.
 - Provide `createSyncAnki(client: AnkiClient, settings: PluginSettings): SyncAnki` adapter in the same file or `src/sync/sync-anki.ts` (if split, export it from engine.ts).
 - No real timers in tests; use fake client and synchronous state.
 
@@ -1015,6 +1019,7 @@ git commit -m "feat: add Svelte inline card widget"
 - Create: `src/obsidian/commands.ts`
 - Modify: `src/main.ts`
 - Create: `tests/report.test.ts`
+- Create: `tests/metadata.test.ts`
 
 **Interfaces:**
 - Produces: `refreshMetadata(client: AnkiClient, state: PersistedState): Promise<void>`
@@ -1037,16 +1042,47 @@ test('formats counts and failures', () => {
 			failed: 1,
 			needsReview: 0,
 			orphaned: 3,
-			errors: [{ message: 'deck not found' }],
+			errors: [{ cardId: null, message: 'deck not found' }],
 		}),
 	).toContain('2 created, 1 updated, 5 skipped, 1 failed');
 });
 ```
 
+```ts
+// tests/metadata.test.ts
+import { expect, test } from 'bun:test';
+import { refreshMetadata } from '../src/anki/metadata';
+import { createEmptyState } from '../src/sync/state';
+
+test('caches note types and derives the cloze field', async () => {
+	const state = createEmptyState();
+	const client = {
+		listNoteTypes: async () => [{ id: '1', name: 'Cloze' }],
+		getNoteType: async () => ({
+			id: '1',
+			name: 'Cloze',
+			kind: 'cloze',
+			fields: [{ name: 'Text' }, { name: 'Back Extra' }],
+			templates: [{ name: 'Card 1', question: '{{cloze:Text}}', answer: '{{cloze:Text}}' }],
+			css: '',
+			sortField: 'Text',
+			latexHeader: '',
+			latexFooter: '',
+			latexSvg: false,
+			modifiedAt: '',
+		}),
+		listDecks: async () => [{ id: '1', name: 'Default', kind: 'normal', presetId: null }],
+	} as never;
+	await refreshMetadata(client, state);
+	expect(state.noteTypes.Cloze?.clozeField).toBe('Text');
+	expect(state.decks.Default?.name).toBe('Default');
+});
+```
+
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `bun test tests/report.test.ts`
-Expected: FAIL because the module is missing.
+Run: `bun test tests/report.test.ts tests/metadata.test.ts`
+Expected: FAIL because the modules are missing.
 
 - [ ] **Step 3: Implement the integration layer**
 
@@ -1061,13 +1097,13 @@ Expected: FAIL because the module is missing.
 
 - [ ] **Step 4: Run the checks**
 
-Run: `bun test tests/report.test.ts && bun run check && bun run build && bun run lint && bun run check:read-only`
+Run: `bun test tests/report.test.ts tests/metadata.test.ts && bun run check && bun run build && bun run lint && bun run check:read-only`
 Expected: all pass.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/anki/metadata.ts src/sync/report.ts src/obsidian src/main.ts tests/report.test.ts
+git add src/anki/metadata.ts src/sync/report.ts src/obsidian src/main.ts tests/report.test.ts tests/metadata.test.ts
 git commit -m "feat: wire settings, commands, reports, and orphan cleanup"
 ```
 
