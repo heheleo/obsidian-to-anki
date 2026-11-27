@@ -99,7 +99,7 @@ export class OrphanCleanupModal extends Modal {
 			.addButton((button) =>
 				button
 					.setButtonText('Delete notes')
-					.setWarning()
+					.setDestructive()
 					.onClick(async () => {
 						await this.onConfirm(this.entries);
 						this.close();
