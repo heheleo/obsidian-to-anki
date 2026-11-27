@@ -2,7 +2,7 @@
 	"id": "obsidian-to-anki",
 	"name": "Obsidian to Anki",
 	"version": "0.1.0",
-	"minAppVersion": "1.5.0",
+	"minAppVersion": "1.13.2",
 	"description": "Inline flashcards that sync to Anki through AnkiConnect API v1.",
 	"isDesktopOnly": true
 }

@@ -1,50 +1,69 @@
-import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
+import {
+	App,
+	Notice,
+	PluginSettingTab,
+	type SettingDefinitionItem,
+} from 'obsidian';
 import type ObsidianToAnkiPlugin from '../main';
 import { DEFAULT_SETTINGS, parseTagInput } from '../settings';
 import { messageOf } from '../utils/errors';
 
-interface ChoiceSettingOptions {
-	name: string;
-	desc: string;
-	values: string[];
-	value: string;
-	fallback: string;
-	bumpRevision?: boolean;
-	onChange(value: string): void;
+function optionsFor(values: string[], fallback: string): Record<string, string> {
+	const unique = new Set(values.filter((value) => value.length > 0));
+	unique.add(fallback);
+	return Object.fromEntries([...unique].sort().map((value) => [value, value]));
 }
 
 export class SettingsTab extends PluginSettingTab {
 	private readonly plugin: ObsidianToAnkiPlugin;
-	private saveTimer: number | null = null;
-	private dirty = false;
-	private revisionPending = false;
 
 	constructor(app: App, plugin: ObsidianToAnkiPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
-		this.plugin.register(() => {
-			if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-		});
 	}
 
-	private queueSave(bumpRevision = false): void {
-		this.dirty = true;
-		this.revisionPending = this.revisionPending || bumpRevision;
-		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-		this.saveTimer = window.setTimeout(() => void this.flushSave(), 400);
+	getControlValue(key: string): unknown {
+		return (this.plugin.settings as unknown as Record<string, unknown>)[key];
 	}
 
-	private async flushSave(): Promise<void> {
-		if (this.saveTimer !== null) {
-			window.clearTimeout(this.saveTimer);
-			this.saveTimer = null;
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		const settings = this.plugin.settings as unknown as Record<
+			string,
+			unknown
+		>;
+		let next = value;
+
+		if (key === 'endpoint') {
+			next =
+				typeof value === 'string' && value.trim().length > 0
+					? value.trim()
+					: DEFAULT_SETTINGS.endpoint;
+		} else if (key === 'apiKey') {
+			next = typeof value === 'string' ? value : '';
+		} else if (key === 'defaultModel' || key === 'defaultDeck') {
+			next =
+				typeof value === 'string' && value.trim().length > 0
+					? value.trim()
+					: DEFAULT_SETTINGS[
+							key === 'defaultModel' ? 'defaultModel' : 'defaultDeck'
+						];
+			settings.configRevision =
+				((settings.configRevision as number) ?? 0) + 1;
+		} else if (key === 'concurrency') {
+			const numeric = typeof value === 'number' ? value : Number(value);
+			next = Number.isFinite(numeric)
+				? Math.min(8, Math.max(1, Math.trunc(numeric)))
+				: DEFAULT_SETTINGS.concurrency;
+		} else if (
+			key === 'createMissingDecks' ||
+			key === 'allowDuplicates' ||
+			key === 'recreateMissing' ||
+			key === 'debugLogging'
+		) {
+			next = Boolean(value);
 		}
-		if (!this.dirty) return;
-		this.dirty = false;
-		if (this.revisionPending) {
-			this.revisionPending = false;
-			this.plugin.settings.configRevision += 1;
-		}
+
+		settings[key] = next;
 		try {
 			await this.plugin.savePluginData();
 			this.plugin.service.refreshClient();
@@ -53,184 +72,152 @@ export class SettingsTab extends PluginSettingTab {
 		}
 	}
 
-	hide(): void {
-		void this.flushSave();
-	}
-
-	private addChoiceSetting(options: ChoiceSettingOptions): void {
-		const setting = new Setting(this.containerEl)
-			.setName(options.name)
-			.setDesc(options.desc);
-
-		if (options.values.length > 0) {
-			setting.addDropdown((dropdown) =>
-				dropdown
-					.addOptions(
-						Object.fromEntries(
-							options.values.map((value) => [value, value]),
-						),
-					)
-					.setValue(options.value)
-					.onChange((value) => {
-						options.onChange(value);
-						this.queueSave(options.bumpRevision);
-					}),
-			);
-			return;
+	private async persistTags(value: string): Promise<void> {
+		this.plugin.settings.defaultTags = parseTagInput(value);
+		this.plugin.settings.configRevision += 1;
+		try {
+			await this.plugin.savePluginData();
+		} catch (error) {
+			new Notice(`Could not save settings: ${messageOf(error)}`);
 		}
-
-		setting.addText((text) =>
-			text.setValue(options.value).onChange((value) => {
-				options.onChange(value.trim() || options.fallback);
-				this.queueSave(options.bumpRevision);
-			}),
-		);
 	}
 
-	display(): void {
-		const { containerEl } = this;
-		containerEl.empty();
+	private async testConnection(): Promise<void> {
+		try {
+			new Notice(await this.plugin.service.testConnection());
+			this.update();
+		} catch (error) {
+			new Notice(messageOf(error));
+		}
+	}
 
-		new Setting(containerEl).setName('Connection').setHeading();
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const models = optionsFor(
+			Object.keys(this.plugin.state.noteTypes),
+			this.plugin.settings.defaultModel,
+		);
+		const decks = optionsFor(
+			Object.keys(this.plugin.state.decks),
+			this.plugin.settings.defaultDeck,
+		);
 
-		new Setting(containerEl)
-			.setName('Endpoint')
-			.setDesc('The API v1 endpoint exposed by the Anki add-on.')
-			.addText((text) =>
-				text
-					.setValue(this.plugin.settings.endpoint)
-					.onChange((value) => {
-						this.plugin.settings.endpoint =
-							value.trim() || DEFAULT_SETTINGS.endpoint;
-						this.queueSave();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('API key')
-			.setDesc('Optional. Leave blank when authentication is disabled.')
-			.addText((text) => {
-				text.inputEl.type = 'password';
-				text.setValue(this.plugin.settings.apiKey).onChange((value) => {
-					this.plugin.settings.apiKey = value;
-					this.queueSave();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName('Test connection')
-			.setDesc('Verify the endpoint, API version, and collection access.')
-			.addButton((button) =>
-				button.setButtonText('Test connection').onClick(async () => {
-					try {
-						new Notice(await this.plugin.service.testConnection());
-					} catch (error) {
-						new Notice(messageOf(error));
-					}
-				}),
-			);
-
-		new Setting(containerEl).setName('Defaults').setHeading();
-
-		const models = Object.keys(this.plugin.state.noteTypes).sort();
-		this.addChoiceSetting({
-			name: 'Default note type',
-			desc: 'Used when a block does not set model.',
-			values: models,
-			value: this.plugin.settings.defaultModel,
-			fallback: DEFAULT_SETTINGS.defaultModel,
-			bumpRevision: true,
-			onChange: (value) => {
-				this.plugin.settings.defaultModel = value;
+		return [
+			{
+				type: 'group',
+				heading: 'Connection',
+				items: [
+					{
+						name: 'Endpoint',
+						desc: 'The API v1 endpoint exposed by the Anki add-on.',
+						control: {
+							type: 'text',
+							key: 'endpoint',
+							placeholder: DEFAULT_SETTINGS.endpoint,
+							validate: (value: string) => {
+								try {
+									new URL(value.trim());
+									return undefined;
+								} catch {
+									return 'Enter a valid URL.';
+								}
+							},
+						},
+					},
+					{
+						name: 'API key',
+						desc: 'Optional. Leave blank when authentication is disabled.',
+						control: { type: 'secret', key: 'apiKey' },
+					},
+					{
+						name: 'Test connection',
+						desc: 'Verify the endpoint, API version, and collection access.',
+						render: (setting) => {
+							setting.addButton((button) =>
+								button
+									.setButtonText('Test connection')
+									.onClick(() => void this.testConnection()),
+							);
+						},
+					},
+				],
 			},
-		});
-
-		const decks = Object.keys(this.plugin.state.decks).sort();
-		this.addChoiceSetting({
-			name: 'Default deck',
-			desc: 'Used when a block does not set deck.',
-			values: decks,
-			value: this.plugin.settings.defaultDeck,
-			fallback: DEFAULT_SETTINGS.defaultDeck,
-			bumpRevision: true,
-			onChange: (value) => {
-				this.plugin.settings.defaultDeck = value;
+			{
+				type: 'group',
+				heading: 'Defaults',
+				items: [
+					{
+						name: 'Default note type',
+						desc: 'Used when a block does not set model.',
+						control: {
+							type: 'dropdown',
+							key: 'defaultModel',
+							options: models,
+							defaultValue: DEFAULT_SETTINGS.defaultModel,
+						},
+					},
+					{
+						name: 'Default deck',
+						desc: 'Used when a block does not set deck.',
+						control: {
+							type: 'dropdown',
+							key: 'defaultDeck',
+							options: decks,
+							defaultValue: DEFAULT_SETTINGS.defaultDeck,
+						},
+					},
+					{
+						name: 'Default tags',
+						desc: 'Comma-separated tags added to every synced card.',
+						render: (setting) => {
+							setting.addText((text) =>
+								text
+									.setValue(this.plugin.settings.defaultTags.join(', '))
+									.onChange((value) => {
+										void this.persistTags(value);
+									}),
+							);
+						},
+					},
+					{
+						name: 'Create missing decks',
+						desc: 'Create a normal deck when a block references one that does not exist.',
+						control: { type: 'toggle', key: 'createMissingDecks' },
+					},
+					{
+						name: 'Allow duplicate notes',
+						desc: 'When off, Anki rejects cards whose first field already exists.',
+						control: { type: 'toggle', key: 'allowDuplicates' },
+					},
+				],
 			},
-		});
-
-		new Setting(containerEl)
-			.setName('Default tags')
-			.setDesc('Comma-separated tags added to every synced card.')
-			.addText((text) =>
-				text
-					.setValue(this.plugin.settings.defaultTags.join(', '))
-					.onChange((value) => {
-						this.plugin.settings.defaultTags = parseTagInput(value);
-						this.queueSave(true);
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('Create missing decks')
-			.setDesc('Create a normal deck when a block references one that does not exist.')
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.createMissingDecks)
-					.onChange((value) => {
-						this.plugin.settings.createMissingDecks = value;
-						this.queueSave();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('Allow duplicate notes')
-			.setDesc('When off, Anki rejects cards whose first field already exists.')
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.allowDuplicates)
-					.onChange((value) => {
-						this.plugin.settings.allowDuplicates = value;
-						this.queueSave();
-					}),
-			);
-
-		new Setting(containerEl).setName('Sync').setHeading();
-
-		new Setting(containerEl)
-			.setName('Concurrency')
-			.setDesc('Maximum parallel Anki updates (1–8).')
-			.addSlider((slider) =>
-				slider
-					.setLimits(1, 8, 1)
-					.setValue(this.plugin.settings.concurrency)
-					.onChange((value) => {
-						this.plugin.settings.concurrency = value;
-						this.queueSave();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('Recreate notes deleted in Anki')
-			.setDesc('When an Anki note is missing, create it again from Obsidian.')
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.recreateMissing)
-					.onChange((value) => {
-						this.plugin.settings.recreateMissing = value;
-						this.queueSave();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('Debug logging')
-			.setDesc('Keep the request envelopes in the developer console when debugging.')
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.debugLogging)
-					.onChange((value) => {
-						this.plugin.settings.debugLogging = value;
-						this.queueSave();
-					}),
-			);
+			{
+				type: 'group',
+				heading: 'Sync',
+				items: [
+					{
+						name: 'Concurrency',
+						desc: 'Maximum parallel Anki updates (1–8).',
+						control: {
+							type: 'slider',
+							key: 'concurrency',
+							min: 1,
+							max: 8,
+							step: 1,
+							defaultValue: DEFAULT_SETTINGS.concurrency,
+						},
+					},
+					{
+						name: 'Recreate notes deleted in Anki',
+						desc: 'When an Anki note is missing, create it again from Obsidian.',
+						control: { type: 'toggle', key: 'recreateMissing' },
+					},
+					{
+						name: 'Debug logging',
+						desc: 'Keep request envelopes in the developer console when debugging.',
+						control: { type: 'toggle', key: 'debugLogging' },
+					},
+				],
+			},
+		];
 	}
 }
