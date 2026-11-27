@@ -126,7 +126,16 @@ export class SettingsTab extends PluginSettingTab {
 					{
 						name: 'API key',
 						desc: 'Optional. Leave blank when authentication is disabled.',
-						control: { type: 'secret', key: 'apiKey' },
+						render: (setting) => {
+							setting.addText((text) => {
+								text.inputEl.type = 'password';
+								text
+									.setValue(this.plugin.settings.apiKey)
+									.onChange((value) => {
+										void this.setControlValue('apiKey', value);
+									});
+							});
+						},
 					},
 					{
 						name: 'Test connection',

@@ -6,7 +6,7 @@ Each fenced `anki` block renders as a card in Live Preview and Reading view. Obs
 
 ## Requirements
 
-- Obsidian desktop 1.13.2 or newer (declarative settings API).
+- Obsidian desktop 1.13.0 or newer (declarative settings API).
 - Anki desktop with an AnkiConnect build that exposes the **API v1** endpoint (`POST /api/v1`, JSON-RPC 2.0).
 - [Bun](https://bun.sh) for development.
 
