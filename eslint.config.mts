@@ -14,6 +14,7 @@ export default defineConfig(
 		'bun.lock',
 		'tsconfig.json',
 		'tests',
+		'.agents',
 		'scripts',
 		'docs',
 		'**/*.svelte',
