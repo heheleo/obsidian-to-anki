@@ -1,93 +1,164 @@
-# Obsidian Sample Plugin
+# Obsidian to Anki
 
-This is a sample plugin for Obsidian (https://obsidian.md).
+Inline flashcards in Obsidian notes, synced one-way to Anki through AnkiConnect API v1.
 
-This project uses TypeScript to provide type checking and documentation.
-The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definition format, which contains TSDoc comments describing what it does.
+Each fenced `anki` block renders as a card in Live Preview and Reading view. Obsidian remains the source of truth: the plugin reads notes and writes only to Anki.
 
-This sample plugin demonstrates some of the basic functionality the plugin API can do.
+## Requirements
 
-- Adds a ribbon icon, which shows a Notice when clicked.
-- Adds a command "Open modal (simple)" which opens a Modal.
-- Adds a plugin setting tab to the settings page.
-- Registers a global click event and outputs a Notice on click.
-- Registers a global interval which logs 'setInterval' to the console.
+- Obsidian desktop 1.5 or newer.
+- Anki desktop with an AnkiConnect build that exposes the **API v1** endpoint (`POST /api/v1`, JSON-RPC 2.0).
+- [Bun](https://bun.sh) for development.
 
-## First time developing plugins?
+The plugin is desktop-only because AnkiConnect runs on the same machine as Anki.
 
-Quick starting guide for new plugin devs:
+## Install for development
 
-- Check if [someone already developed a plugin for what you want](https://obsidian.md/plugins)! There might be an existing plugin similar enough that you can partner up with.
-- Make a copy of this repo as a template with the "Use this template" button (login to GitHub if you don't see it).
-- Clone your repo to a local development folder. For convenience, you can place this folder in your `.obsidian/plugins/your-plugin-name` folder.
-- Install [Bun](https://bun.sh), then run `bun install` in the command line under your repo folder.
-- Run `bun run dev` to compile your plugin from `src/main.ts` to `main.js`.
-- Make changes to `src/main.ts` (or create new `.ts` files). Those changes should be automatically compiled into `main.js`.
-- Reload Obsidian to load the new version of your plugin.
-- Enable plugin in settings window.
-- For updates to the Obsidian API run `bun update` in the command line under your repo folder.
-
-## Releasing new releases
-
-- Update your `manifest.json` with your new version number, such as `1.0.1`, and the minimum Obsidian version required for your latest release.
-- Update your `versions.json` file with `"new-plugin-version": "minimum-obsidian-version"` so older versions of Obsidian can download an older version of your plugin that's compatible.
-- Create new GitHub release using your new version number as the "Tag version". Use the exact version number, don't include a prefix `v`. See here for an example: https://github.com/obsidianmd/obsidian-sample-plugin/releases
-- Upload the files `manifest.json`, `main.js`, `styles.css` as binary attachments. Note: The manifest.json file must be in two places, first the root path of your repository and also in the release.
-- Publish the release.
-
-> You can simplify the version bump process by running `bun run bump patch`, `bun run bump minor` or `bun run bump major` after updating `minAppVersion` manually in `manifest.json`.
-> The command will bump the version in `package.json` and `manifest.json`, add the entry for the new version to `versions.json`, and create a git tag without a leading `v` (as required by Obsidian).
-> Use `bun run bump` rather than `bun pm version`, because Bun's built-in version command creates tags prefixed with `v`.
-
-## Adding your plugin to the community plugin list
-
-- Check the [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines).
-- Publish an initial version.
-- Make sure you have a `README.md` file in the root of your repo.
-- Make a pull request at https://github.com/obsidianmd/obsidian-releases to add your plugin.
-
-## How to use
-
-- Clone this repo.
-- Install [Bun](https://bun.sh) (`bun --version`).
-- `bun install` to install dependencies.
-- `bun run dev` to start compilation in watch mode.
-
-## Manually installing the plugin
-
-- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/your-plugin-id/`.
-
-## Improve code quality with eslint
-
-- [ESLint](https://eslint.org/) is a tool that analyzes your code to quickly find problems. You can run ESLint against your plugin to find common bugs and ways to improve your code.
-- This project already has eslint preconfigured, you can invoke a check by running `bun run lint`
-- Together with a custom eslint [plugin](https://github.com/obsidianmd/eslint-plugin) for Obsidan specific code guidelines.
-- A GitHub action is preconfigured to automatically lint every commit on all branches.
-
-## Funding URL
-
-You can include funding URLs where people who use your plugin can financially support it.
-
-The simple way is to set the `fundingUrl` field to your link in your `manifest.json` file:
-
-```json
-{
-	"fundingUrl": "https://buymeacoffee.com"
-}
+```bash
+bun install
+bun run dev
 ```
 
-If you have multiple URLs, you can also do:
+`bun run dev` watches `src/` and rebuilds `main.js`. To load the plugin, copy `main.js`, `manifest.json`, and `styles.css` into:
 
-```json
-{
-	"fundingUrl": {
-		"Buy Me a Coffee": "https://buymeacoffee.com",
-		"GitHub Sponsor": "https://github.com/sponsors",
-		"Patreon": "https://www.patreon.com/"
-	}
-}
+```text
+<Vault>/.obsidian/plugins/obsidian-to-anki/
 ```
 
-## API Documentation
+Then reload Obsidian and enable **Obsidian to Anki** in **Settings → Community plugins**.
 
-See https://docs.obsidian.md
+For a production build:
+
+```bash
+bun run build
+```
+
+## Card syntax
+
+Note-level defaults are optional:
+
+```yaml
+---
+anki:
+    deck: Languages::Japanese
+    model: Basic
+    tags: [jp, chapter-1]
+---
+```
+
+One block is one card:
+
+````markdown
+```anki
+Front: 猫
+Back: cat
+```
+````
+
+Override the defaults per block:
+
+````markdown
+```anki
+deck: Languages::Japanese::Verbs
+tags: [verbs, n5]
+Front: 食べる
+Back: to eat
+```
+````
+
+Multiline fields use YAML block scalars:
+
+````markdown
+```anki
+Front: |
+    What is the capital of Australia?
+Back: |
+    **Canberra**
+
+    It became the capital in 1913.
+```
+````
+
+### Cloze cards
+
+Use single-brace shorthand. The plugin compiles it to Anki's `{{c1::...}}` syntax.
+
+````markdown
+```anki
+model: Cloze
+Text: The capital of Australia is {Canberra}.
+```
+````
+
+- `{Canberra}` becomes `{{c1::Canberra}}`.
+- `{Canberra|city}` adds a hint.
+- `{2:Paris}` sets an explicit group.
+- Repeated `{1:...}` markers put several deletions on the same card.
+- Auto-numbered markers take the lowest unused group, left to right.
+- `\{`, `\}`, and `\|` escape literals.
+- Shorthand is ignored inside math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), inline code, and fenced code.
+- Native `{{c1::...}}` syntax passes through unchanged.
+
+Full examples are in [docs/syntax.md](docs/syntax.md).
+
+## Commands
+
+- **Sync current note** — sync cards in the active note.
+- **Sync vault** — incremental sync of changed notes.
+- **Retry failed cards** — retry non-review errors.
+- **Test Anki connection** — verify the endpoint and API version.
+- **Clean up orphaned Anki notes** — explicitly delete notes whose blocks are gone.
+- **Show last sync report** — reopen the last result.
+
+The ribbon icon also runs **Sync vault**.
+
+## Sync behaviour
+
+- Sync is always explicit. There is no auto-sync or debounced save sync.
+- The plugin never writes to your vault. It reads the active editor buffer (including unsaved changes) or the file on disk.
+- Anki-side edits are ignored. Changing a card in Obsidian updates the same Anki note.
+- Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
+- Card identity is maintained in plugin state using content hashes and per-file matching; you do not author IDs.
+- New cards are created with Anki's duplicate check disabled by default; change **Allow duplicate notes** in settings if you want Anki to reject duplicates.
+- Images, audio, PDFs, and other media are not uploaded in this MVP. Unsupported embeds are reported rather than silently dropped.
+
+## Settings
+
+- AnkiConnect endpoint (default `http://127.0.0.1:8765/api/v1`) and optional API key.
+- Default note type, deck, and tags.
+- Create missing decks.
+- Allow duplicate notes.
+- Concurrency (1–8).
+- Recreate notes deleted in Anki.
+- Debug logging.
+
+## API v1
+
+This plugin targets the API documented in [docs/ANKICONNECT_API_V1.md](docs/ANKICONNECT_API_V1.md). On connect it calls `api.describe` and refuses to run against a server that does not report `apiMajor: 1`.
+
+Because the real v1 server is installed on the user's machine, the implementation is verified with unit tests, `svelte-check`, a production build, and a final joint smoke test in a scratch vault.
+
+## Development checks
+
+```bash
+bun test
+bun run check
+bun run build
+bun run lint
+bun run check:read-only
+```
+
+`check:read-only` fails if source code calls a vault-mutating Obsidian API.
+
+## Limitations
+
+- Desktop only.
+- One-way push only.
+- No media upload yet.
+- No scheduling or review UI.
+- State loss can cause duplicate notes because Anki notes do not carry an ID authored by this plugin.
+- Markdown is rendered to HTML for normal note fields; media URLs pointing at the vault are not valid inside Anki.
+
+## License
+
+0-BSD

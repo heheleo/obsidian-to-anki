@@ -1,8 +1,10 @@
-/*
-
-This CSS file will be included with your plugin, and
-available in the app when your plugin is enabled.
-
-If your plugin does not need CSS, delete this file.
-
-*/
+/* Global styles for error output. Card internals are scoped by the Svelte
+   component and injected into the bundle. */
+.anki-card-error {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-error);
+	border-radius: 6px;
+	white-space: pre-wrap;
+}
