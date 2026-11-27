@@ -22,7 +22,6 @@ function runtime(
 		save: async () => {},
 		now: () => 0,
 		concurrency: 2,
-		progress: () => {},
 		recreateMissing: true,
 		...overrides,
 	};
@@ -64,7 +63,6 @@ function fakeSyncAnki(overrides: Partial<SyncAnki>): SyncAnki {
 		createNotes: async () => [],
 		updateNote: async () => note(),
 		moveCards: async () => [],
-		deleteNotes: async () => [],
 		...overrides,
 	};
 }
@@ -125,9 +123,7 @@ test('updates only changed fields and changed tags', async () => {
 			{
 				card: current,
 				cardId: 'a',
-				entry: previous,
 				fieldDiff: {
-					changed: { Back: 'new' },
 					changedNames: ['Back'],
 					removedNames: [],
 				},
@@ -171,9 +167,7 @@ test('moves cards when the deck changes', async () => {
 			{
 				card: current,
 				cardId: 'a',
-				entry: previous,
 				fieldDiff: {
-					changed: {},
 					changedNames: [],
 					removedNames: [],
 				},
@@ -208,9 +202,7 @@ test('editorConflict fails only one card', async () => {
 	const updates = ['a', 'b'].map((id) => ({
 		card: card(id.toUpperCase(), `h-${id}2`),
 		cardId: id,
-		entry: state.cards[id]!,
 		fieldDiff: {
-			changed: { Front: id.toUpperCase() },
 			changedNames: ['Front'],
 			removedNames: [],
 		},
@@ -243,9 +235,7 @@ test('never exceeds the configured concurrency', async () => {
 		return {
 			card: card(`A${index}`, `h-${index}2`),
 			cardId: id,
-			entry: state.cards[id]!,
-			fieldDiff: {
-				changed: { Front: `A${index}` },
+				fieldDiff: {
 				changedNames: ['Front'],
 				removedNames: [],
 			},
@@ -296,6 +286,41 @@ test('saves state after successful batches', async () => {
 	expect(saves).toBeGreaterThan(0);
 });
 
+test('an empty plan makes no Anki calls and keeps review data', async () => {
+	const state = createEmptyState();
+	state.cards.orphan = entry('orphan', 'note-o', 'h-o');
+	let calls = 0;
+	const client = fakeSyncAnki({
+		ensureSession: async () => {
+			calls += 1;
+		},
+		ensureDecks: async () => {
+			calls += 1;
+		},
+	});
+	const result = await executePlan(
+		{
+			creates: [],
+			updates: [],
+			skipped: 2,
+			needsReview: ['review'],
+			modelErrors: [],
+			orphanedIds: ['orphan'],
+			ambiguous: [{ file: 'A.md', lineStart: 3, reason: 'x' }],
+		},
+		runtime(client, state),
+	);
+	expect(calls).toBe(0);
+	expect(result).toMatchObject({
+		skipped: 2,
+		needsReview: 1,
+		needsReviewIds: ['review'],
+		orphaned: 1,
+		ambiguous: [{ file: 'A.md', lineStart: 3, reason: 'x' }],
+	});
+	expect(state.cards.orphan?.status).toBe('orphaned');
+});
+
 test('a deck failure is reported per card instead of aborting the sync', async () => {
 	const state = createEmptyState();
 	const client = fakeSyncAnki({
@@ -307,6 +332,45 @@ test('a deck failure is reported per card instead of aborting the sync', async (
 	const result = await executePlan(plan, runtime(client, state));
 	expect(result.failed).toBe(2);
 	expect(state.cards[plan.creates[0]!.cardId]?.status).toBe('error');
+});
+
+test('a timed-out recreate is moved to needsReview with an id', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', {
+		syncedHash: 'h-a',
+		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+	});
+	const client = fakeSyncAnki({
+		updateNote: async () => {
+			throw new AnkiConnectError('gone', { type: 'notFound' });
+		},
+		createNotes: async () => {
+			throw new AnkiConnectError('unknown outcome', {
+				type: 'unknownOutcome',
+			});
+		},
+	});
+	const plan: SyncPlan = {
+		creates: [],
+		updates: [
+			{
+				card: card('A', 'h-a2'),
+				cardId: 'a',
+				fieldDiff: { changedNames: ['Front'], removedNames: [] },
+				tagsChanged: false,
+				deckChanged: false,
+			},
+		],
+		skipped: 0,
+		needsReview: [],
+		modelErrors: [],
+		orphanedIds: [],
+		ambiguous: [],
+	};
+	const result = await executePlan(plan, runtime(client, state));
+	expect(result.needsReview).toBe(1);
+	expect(result.needsReviewIds).toEqual(['a']);
+	expect(state.cards.a?.status).toBe('needsReview');
 });
 
 test('a failed card move marks the update as failed', async () => {
@@ -328,8 +392,7 @@ test('a failed card move marks the update as failed', async () => {
 			{
 				card: card('A', 'h-a2', { deck: 'Other' }),
 				cardId: 'a',
-				entry: previous,
-				fieldDiff: { changed: {}, changedNames: [], removedNames: [] },
+				fieldDiff: { changedNames: [], removedNames: [] },
 				tagsChanged: false,
 				deckChanged: true,
 			},

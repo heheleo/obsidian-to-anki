@@ -75,7 +75,6 @@ describe('parseNoteFile', () => {
 				Text: 'The capital is {{c1::Canberra}}.',
 				'Back Extra': '',
 			},
-			rawFields: { Text: 'The capital is {Canberra}.' },
 		});
 	});
 

@@ -8,6 +8,9 @@ export type CardStatus =
 	| 'needsReview'
 	| 'orphaned';
 
+/** `modified` is computed from hashes and is never persisted. */
+export type PersistedStatus = Exclude<CardStatus, 'modified'>;
+
 export type ErrorKind =
 	| 'validation'
 	| 'connection'
@@ -36,7 +39,6 @@ export interface FileEntry {
 	size: number;
 	order: string[];
 	hashes: string[];
-	partial?: boolean;
 }
 
 export interface CardEntry {
@@ -51,7 +53,7 @@ export interface CardEntry {
 	syncedHash: string | null;
 	syncedFieldHashes: Record<string, string>;
 	syncedTags: string[];
-	status: CardStatus;
+	status: PersistedStatus;
 	error: string | null;
 	errorKind: ErrorKind | null;
 	lastSyncedAt: number | null;
@@ -71,13 +73,11 @@ export interface PersistedState {
 export interface CardDraft {
 	file: string;
 	lineStart: number;
-	lineEnd: number;
 	model: string;
 	deck: string;
 	tags: string[];
 	kind: NoteTypeKind;
 	fieldNames: string[];
-	rawFields: Record<string, string>;
 	fields: Record<string, string>;
 	preview: string;
 }

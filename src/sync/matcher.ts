@@ -3,7 +3,6 @@ import type { CardEntry, FileEntry, ParsedCard, PersistedState } from '../types'
 export interface Assignment {
 	card: ParsedCard;
 	cardId: string;
-	confidence: 'exact' | 'inferred';
 }
 
 export interface NewAssignment {
@@ -72,15 +71,13 @@ function tokens(value: string): Set<string> {
 	return result;
 }
 
-function similarity(left: string, right: string): number {
-	const a = tokens(left);
-	const b = tokens(right);
-	if (a.size === 0 || b.size === 0) return 0;
+function similarity(left: Set<string>, right: Set<string>): number {
+	if (left.size === 0 || right.size === 0) return 0;
 	let intersection = 0;
-	for (const token of a) {
-		if (b.has(token)) intersection += 1;
+	for (const token of left) {
+		if (right.has(token)) intersection += 1;
 	}
-	return (2 * intersection) / (a.size + b.size);
+	return (2 * intersection) / (left.size + right.size);
 }
 
 function oldItems(input: MatchFileInput): OldItem[] {
@@ -98,6 +95,18 @@ function oldItems(input: MatchFileInput): OldItem[] {
 	return result;
 }
 
+function emptyFile(file: string, previous?: FileEntry): FileEntry {
+	return (
+		previous ?? {
+			path: file,
+			mtime: 0,
+			size: 0,
+			order: [],
+			hashes: [],
+		}
+	);
+}
+
 export function matchFile(input: MatchFileInput): MatchFileResult {
 	if (!input.fullyValid) {
 		return {
@@ -105,22 +114,13 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 			newCards: [],
 			orphanedIds: [],
 			ambiguous: [],
-			nextFile: input.previous ?? {
-				path: input.file,
-				mtime: 0,
-				size: 0,
-				order: [],
-				hashes: [],
-			},
+			nextFile: emptyFile(input.file, input.previous),
 		};
 	}
 
 	const old = oldItems(input);
 	const usedOld = new Set<number>();
-	const assignedByNew = new Map<
-		number,
-		{ cardId: string; confidence: 'exact' | 'inferred' }
-	>();
+	const assignedByNew = new Map<number, string>();
 
 	for (const [newIndex, card] of input.cards.entries()) {
 		let best: OldItem | null = null;
@@ -136,10 +136,7 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 		}
 		if (best) {
 			usedOld.add(best.index);
-			assignedByNew.set(newIndex, {
-				cardId: best.cardId,
-				confidence: 'exact',
-			});
+			assignedByNew.set(newIndex, best.cardId);
 		}
 	}
 
@@ -153,15 +150,25 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	if (unmatchedNew.length === unmatchedOld.length) {
 		for (const [offset, item] of unmatchedNew.entries()) {
 			const previous = unmatchedOld[offset]!;
-			assignedByNew.set(item.index, {
-				cardId: previous.cardId,
-				confidence: 'inferred',
-			});
+			assignedByNew.set(item.index, previous.cardId);
 			usedOld.add(previous.index);
 		}
 	} else {
 		const remainingOld = [...unmatchedOld];
 		const remainingNew = [...unmatchedNew];
+		const oldTokens = new Map<string, Set<string>>();
+		const newTokens = new Map<number, Set<string>>();
+		for (const { card, index } of remainingNew) {
+			newTokens.set(index, tokens(card.preview));
+		}
+		const previewTokens = (cardId: string): Set<string> => {
+			let result = oldTokens.get(cardId);
+			if (!result) {
+				result = tokens(input.cardsById[cardId]?.preview ?? '');
+				oldTokens.set(cardId, result);
+			}
+			return result;
+		};
 
 		while (remainingOld.length > 0 && remainingNew.length > 0) {
 			let bestOldIndex = -1;
@@ -170,8 +177,8 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 			for (const [oldOffset, previous] of remainingOld.entries()) {
 				for (const [newOffset, next] of remainingNew.entries()) {
 					const score = similarity(
-						input.cardsById[previous.cardId]?.preview ?? '',
-						next.card.preview,
+						previewTokens(previous.cardId),
+						newTokens.get(next.index)!,
 					);
 					if (score > bestScore) {
 						bestScore = score;
@@ -184,15 +191,12 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 			if (bestOldIndex === -1 || bestNewIndex === -1) break;
 			const previous = remainingOld.splice(bestOldIndex, 1)[0]!;
 			const next = remainingNew.splice(bestNewIndex, 1)[0]!;
-			assignedByNew.set(next.index, {
-				cardId: previous.cardId,
-				confidence: 'inferred',
-			});
+			assignedByNew.set(next.index, previous.cardId);
 			usedOld.add(previous.index);
 		}
 
-		for (const next of remainingNew) {
-			if (remainingOld.length > 0) {
+		if (remainingOld.length > 0) {
+			for (const next of remainingNew) {
 				ambiguous.push({
 					file: input.file,
 					lineStart: next.card.lineStart,
@@ -208,28 +212,22 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	const hashes: string[] = [];
 
 	for (const [index, card] of input.cards.entries()) {
-		const assigned = assignedByNew.get(index);
-		if (assigned) {
-			assignments.push({
-				card,
-				cardId: assigned.cardId,
-				confidence: assigned.confidence,
-			});
-			order.push(assigned.cardId);
+		const cardId = assignedByNew.get(index);
+		if (cardId) {
+			assignments.push({ card, cardId });
+			order.push(cardId);
 			hashes.push(card.hash);
 			continue;
 		}
-		const cardId = input.generateId();
-		newCards.push({ card, cardId });
-		order.push(cardId);
+		const generated = input.generateId();
+		newCards.push({ card, cardId: generated });
+		order.push(generated);
 		hashes.push(card.hash);
 	}
 
-	const orphanedIds = input.fullyValid
-		? old
-				.filter((candidate) => !usedOld.has(candidate.index))
-				.map((candidate) => candidate.cardId)
-		: [];
+	const orphanedIds = old
+		.filter((candidate) => !usedOld.has(candidate.index))
+		.map((candidate) => candidate.cardId);
 
 	return {
 		assignments,
@@ -287,14 +285,12 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 		}
 	}
 
+	const transferred = new Set<string>();
 	for (const candidate of missingCandidates) {
-		if (transfers.some((transfer) => transfer.cardId === candidate.cardId)) {
-			continue;
-		}
+		if (transferred.has(candidate.cardId)) continue;
 		const entry = input.state.cards[candidate.cardId];
 		if (!entry) continue;
 
-		let claimed = false;
 		for (const [file, result] of Object.entries(results)) {
 			if (file === candidate.fromFile) continue;
 			const matchIndex = result.newCards.findIndex(
@@ -303,11 +299,7 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 			if (matchIndex === -1) continue;
 			const [next] = result.newCards.splice(matchIndex, 1);
 			if (!next) continue;
-			result.assignments.push({
-				card: next.card,
-				cardId: candidate.cardId,
-				confidence: 'exact',
-			});
+			result.assignments.push({ card: next.card, cardId: candidate.cardId });
 			const index = result.nextFile.order.indexOf(next.cardId);
 			if (index !== -1) result.nextFile.order[index] = candidate.cardId;
 			const orphanIndex = result.orphanedIds.indexOf(candidate.cardId);
@@ -317,24 +309,20 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 				fromFile: candidate.fromFile,
 				toFile: file,
 			});
-			claimed = true;
+			transferred.add(candidate.cardId);
 			break;
 		}
-		if (!claimed) continue;
 	}
 
-	const transferred = new Set(transfers.map((transfer) => transfer.cardId));
 	const orphanedIds: string[] = [];
+	const seen = new Set<string>();
 	for (const candidate of missingCandidates) {
-		if (!transferred.has(candidate.cardId)) {
+		if (
+			!transferred.has(candidate.cardId) &&
+			!seen.has(candidate.cardId)
+		) {
+			seen.add(candidate.cardId);
 			orphanedIds.push(candidate.cardId);
-		}
-	}
-	for (const result of Object.values(results)) {
-		for (const cardId of result.orphanedIds) {
-			if (!transferred.has(cardId) && !orphanedIds.includes(cardId)) {
-				orphanedIds.push(cardId);
-			}
 		}
 	}
 

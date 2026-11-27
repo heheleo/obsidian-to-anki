@@ -2,10 +2,7 @@ import { Notice } from 'obsidian';
 import type ObsidianToAnkiPlugin from '../main';
 import type { SyncResult } from '../sync/engine';
 import { formatSyncReport } from '../sync/report';
-
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
+import { messageOf } from '../utils/errors';
 
 async function runSync(
 	plugin: ObsidianToAnkiPlugin,
@@ -36,7 +33,7 @@ export function registerCommands(plugin: ObsidianToAnkiPlugin): void {
 	plugin.addCommand({
 		id: 'retry-failed-cards',
 		name: 'Retry failed cards',
-		callback: () => runSync(plugin, () => plugin.service.syncVault()),
+		callback: () => runSync(plugin, () => plugin.service.retryFailed()),
 	});
 
 	plugin.addCommand({

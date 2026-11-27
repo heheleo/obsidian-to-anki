@@ -8,13 +8,11 @@ export function card(
 	return {
 		file: 'A.md',
 		lineStart: 1,
-		lineEnd: 5,
 		model: 'Basic',
 		deck: 'Default',
 		tags: [],
 		kind: 'normal',
 		fieldNames: ['Front', 'Back'],
-		rawFields: { Front: front, Back: 'back' },
 		fields: { Front: front, Back: 'back' },
 		preview: front,
 		hash,

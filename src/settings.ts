@@ -1,3 +1,5 @@
+import { isRecord } from './utils/guards';
+
 export interface PluginSettings {
 	endpoint: string;
 	apiKey: string;
@@ -26,13 +28,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	configRevision: 0,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function nonEmptyString(value: unknown, fallback: string): string {
 	return typeof value === 'string' && value.trim().length > 0
-		? value
+		? value.trim()
 		: fallback;
 }
 
@@ -40,7 +38,7 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
 	return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizeTags(value: unknown): string[] {
+function coerceTags(value: unknown): string[] {
 	if (!Array.isArray(value)) return [...DEFAULT_SETTINGS.defaultTags];
 	return value
 		.filter((tag): tag is string => typeof tag === 'string')
@@ -48,8 +46,16 @@ function normalizeTags(value: unknown): string[] {
 		.filter((tag) => tag.length > 0);
 }
 
+/** Parses the comma-separated tag field in the settings tab. */
+export function parseTagInput(value: string): string[] {
+	return value
+		.split(',')
+		.map((tag) => tag.trim())
+		.filter((tag) => tag.length > 0);
+}
+
 export function normalizeSettings(raw: unknown): PluginSettings {
-	if (!isRecord(raw)) return { ...DEFAULT_SETTINGS, defaultTags: [] };
+	if (!isRecord(raw)) return { ...DEFAULT_SETTINGS };
 
 	const concurrencyValue =
 		typeof raw.concurrency === 'number' && Number.isFinite(raw.concurrency)
@@ -70,7 +76,7 @@ export function normalizeSettings(raw: unknown): PluginSettings {
 			raw.defaultModel,
 			DEFAULT_SETTINGS.defaultModel,
 		),
-		defaultTags: normalizeTags(raw.defaultTags),
+		defaultTags: coerceTags(raw.defaultTags),
 		createMissingDecks: booleanOr(
 			raw.createMissingDecks,
 			DEFAULT_SETTINGS.createMissingDecks,

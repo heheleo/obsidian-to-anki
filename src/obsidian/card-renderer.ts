@@ -1,0 +1,34 @@
+import { Component, MarkdownRenderer, type App } from 'obsidian';
+
+export class CardRenderer {
+	constructor(private readonly app: App) {}
+
+	async render(
+		element: HTMLElement,
+		markdown: string,
+		sourcePath: string,
+	): Promise<void> {
+		element.empty();
+		if (markdown.trim().length === 0) return;
+		const component = new Component();
+		component.load();
+		try {
+			await MarkdownRenderer.render(
+				this.app,
+				markdown,
+				element,
+				sourcePath,
+				component,
+			);
+		} finally {
+			component.unload();
+		}
+	}
+
+	async toHtml(markdown: string, sourcePath: string): Promise<string> {
+		if (markdown.trim().length === 0) return '';
+		const container = createDiv();
+		await this.render(container, markdown, sourcePath);
+		return container.innerHTML;
+	}
+}

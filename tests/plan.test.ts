@@ -4,7 +4,7 @@ import { card, entry } from './helpers';
 
 test('plans a create for a new card and a skip for an unchanged one', () => {
 	const plan = planSync({
-		assignments: [{ card: card('A', 'h-a'), cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: card('A', 'h-a'), cardId: 'a' }],
 		newCards: [{ card: card('B', 'h-b'), cardId: 'b' }],
 		cardsById: {
 			a: entry('a', 'note-a', 'h-a', {
@@ -31,13 +31,13 @@ test('plans only changed fields and changed tags', () => {
 		syncedTags: [],
 	});
 	const plan = planSync({
-		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: current, cardId: 'a' }],
 		newCards: [],
 		cardsById: { a: previous },
 		orphanedIds: [],
 		ambiguous: [],
 	});
-	expect(plan.updates[0]?.fieldDiff.changed).toEqual({ Back: 'new' });
+	expect(plan.updates[0]?.fieldDiff.changedNames).toEqual(['Back']);
 	expect(plan.updates[0]?.tagsChanged).toBe(true);
 });
 
@@ -48,7 +48,7 @@ test('detects a deck change', () => {
 		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
 	});
 	const plan = planSync({
-		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: current, cardId: 'a' }],
 		newCards: [],
 		cardsById: { a: previous },
 		orphanedIds: [],
@@ -64,7 +64,7 @@ test('reports a model change instead of planning an update', () => {
 		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
 	});
 	const plan = planSync({
-		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: current, cardId: 'a' }],
 		newCards: [],
 		cardsById: { a: previous },
 		orphanedIds: [],
@@ -81,7 +81,7 @@ test('does not plan a needsReview card', () => {
 		errorKind: 'unknownOutcome',
 	});
 	const plan = planSync({
-		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: current, cardId: 'a' }],
 		newCards: [],
 		cardsById: { a: previous },
 		orphanedIds: [],
@@ -110,7 +110,7 @@ test('retries a create when the local card never got an Anki note', () => {
 		errorKind: 'connection',
 	});
 	const plan = planSync({
-		assignments: [{ card: current, cardId: 'a', confidence: 'exact' }],
+		assignments: [{ card: current, cardId: 'a' }],
 		newCards: [],
 		cardsById: { a: previous },
 		orphanedIds: [],

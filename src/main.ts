@@ -6,10 +6,7 @@ import { SyncService } from './obsidian/sync-service';
 import { SettingsTab } from './obsidian/settings-tab';
 import { registerCommands } from './obsidian/commands';
 import { registerCardProcessor } from './ui/register-card-processor';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from './utils/guards';
 
 export default class ObsidianToAnkiPlugin extends Plugin {
 	settings!: PluginSettings;
@@ -28,11 +25,11 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 		this.addSettingTab(new SettingsTab(this.app, this));
 		registerCommands(this);
 		registerCardProcessor(this, {
-			parseContextFor: async (path) => this.service.parseContextFor(path),
-			resolveCard: async (path, lineStart) =>
-				this.service.resolveAt(path, lineStart),
-			syncCard: async (path, lineStart) => {
-				await this.service.syncFile(path, lineStart);
+			parseContextFor: (path) => this.service.parseContextFor(path),
+			cardStateAt: (path, lineStart) =>
+				this.service.cardStateAt(path, lineStart),
+			syncCard: async (path) => {
+				await this.service.syncFile(path);
 			},
 			openInAnki: (cardId) => this.service.openInAnki(cardId),
 			statusFor: (path, lineStart) => this.service.statusFor(path, lineStart),
@@ -58,10 +55,6 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 		for (const card of Object.values(this.state.cards)) {
 			if (card.file === oldPath) card.file = newPath;
 		}
-		await this.savePluginData();
-	}
-
-	async saveSettings(): Promise<void> {
 		await this.savePluginData();
 	}
 

@@ -1,4 +1,8 @@
-import type { SyncResult } from './engine';
+import type { SyncError, SyncResult } from './engine';
+
+export function describeError(error: SyncError): string {
+	return error.cardId ? `${error.cardId}: ${error.message}` : error.message;
+}
 
 export function formatSyncReport(result: SyncResult): string {
 	const summary = [
@@ -12,11 +16,7 @@ export function formatSyncReport(result: SyncResult): string {
 
 	let report = summary.join(', ');
 	if (result.errors.length > 0) {
-		report += `\n${result.errors
-			.map((error) =>
-				error.cardId ? `${error.cardId}: ${error.message}` : error.message,
-			)
-			.join('\n')}`;
+		report += `\n${result.errors.map(describeError).join('\n')}`;
 	}
 	return report;
 }

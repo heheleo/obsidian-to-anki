@@ -1,10 +1,11 @@
 <script lang="ts">
+	import type { Writable } from 'svelte/store';
 	import type { CardStatus, ParsedCard } from '../types';
 	import { parseClozeDisplay } from './cloze-display';
 
 	interface Props {
 		card: ParsedCard;
-		status: CardStatus | 'unvalidated';
+		status: Writable<CardStatus | 'unvalidated'>;
 		message?: string;
 		canSync: boolean;
 		onSync: () => void;
@@ -31,21 +32,13 @@
 		card.kind === 'cloze' ? parseClozeDisplay(frontValue) : [],
 	);
 	const statusLabel = $derived(
-		status === 'needsReview' ? 'needs review' : status,
+		$status === 'needsReview' ? 'needs review' : $status,
 	);
 
 	function markdownField(node: HTMLElement, value: string) {
-		let current = value;
-		const paint = (next: string) => {
-			void renderMarkdown(node, next);
-		};
-		paint(value);
+		void renderMarkdown(node, value);
 		return {
-			update(next: string) {
-				if (next === current) return;
-				current = next;
-				paint(next);
-			},
+			update: (next: string) => void renderMarkdown(node, next),
 		};
 	}
 </script>
@@ -56,7 +49,7 @@
 			<strong>{card.model}</strong>
 			<span class="anki-card-deck">{card.deck}</span>
 		</div>
-		<span class="anki-card-status status-{status}">{statusLabel}</span>
+		<span class="anki-card-status status-{$status}">{statusLabel}</span>
 	</header>
 
 	{#if card.tags.length > 0}

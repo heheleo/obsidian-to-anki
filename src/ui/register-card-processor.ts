@@ -3,11 +3,14 @@ import { parseNoteFile, type ParseContext } from '../parser/parse-note';
 import type { ResolvedCard } from '../sync/resolution';
 import type { CardStatus } from '../types';
 import { CardWidgetChild } from './CardWidgetChild';
+import { messageOf } from '../utils/errors';
+
+type CardState = ResolvedCard & { status: CardStatus | 'unvalidated' };
 
 export interface CardProcessorDeps {
-	parseContextFor(path: string): Promise<ParseContext>;
-	resolveCard(path: string, lineStart: number): Promise<ResolvedCard>;
-	syncCard(path: string, lineStart: number): Promise<void>;
+	parseContextFor(path: string): ParseContext;
+	cardStateAt(path: string, lineStart: number): Promise<CardState>;
+	syncCard(path: string): Promise<void>;
 	openInAnki(cardId: string): Promise<void>;
 	statusFor(path: string, lineStart: number): Promise<CardStatus | 'unvalidated'>;
 	renderMarkdown(
@@ -31,11 +34,11 @@ export function registerCardProcessor(
 
 			let context: ParseContext;
 			try {
-				context = await deps.parseContextFor(file);
+				context = deps.parseContextFor(file);
 			} catch (error) {
 				el.createDiv({
 					cls: 'anki-card-error',
-					text: error instanceof Error ? error.message : String(error),
+					text: messageOf(error),
 				});
 				return;
 			}
@@ -52,11 +55,11 @@ export function registerCardProcessor(
 				`\`\`\`anki\n${source}\n\`\`\``,
 				{ ...context, sourcePath: file },
 			);
-			const resolved =
+			const state =
 				lineStart === null
-					? { card: null, cardId: null, confidence: 'none' as const }
-					: await deps.resolveCard(file, lineStart);
-			const card = resolved.card ?? parsed.cards[0];
+					? null
+					: await deps.cardStateAt(file, lineStart);
+			const card = state?.card ?? parsed.cards[0];
 			if (!card) {
 				el.createDiv({
 					cls: 'anki-card-error',
@@ -66,10 +69,8 @@ export function registerCardProcessor(
 			}
 
 			card.lineStart = lineStart ?? card.lineStart;
-			const status =
-				lineStart === null
-					? 'unvalidated'
-					: await deps.statusFor(file, lineStart);
+			const status = state?.status ?? 'unvalidated';
+			const cardId = state?.cardId ?? null;
 			const message =
 				parsed.issues[0]?.message ??
 				(lineStart === null
@@ -88,17 +89,17 @@ export function registerCardProcessor(
 						new Notice('Block position unavailable; use sync vault.');
 						return;
 					}
-					void deps.syncCard(file, lineStart).catch((error: unknown) => {
+					void deps.syncCard(file).catch((error: unknown) => {
 						new Notice(
-							`Sync failed: ${error instanceof Error ? error.message : String(error)}`,
+							`Sync failed: ${messageOf(error)}`,
 						);
 					});
 				},
 				onOpenAnki: () => {
-					if (!resolved.cardId) return;
-					void deps.openInAnki(resolved.cardId).catch((error: unknown) => {
+					if (!cardId) return;
+					void deps.openInAnki(cardId).catch((error: unknown) => {
 						new Notice(
-							`Could not open Anki: ${error instanceof Error ? error.message : String(error)}`,
+							`Could not open Anki: ${messageOf(error)}`,
 						);
 					});
 				},

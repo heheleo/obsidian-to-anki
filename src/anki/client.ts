@@ -15,6 +15,7 @@ import type {
 	OperationHandle,
 	TransportResponse,
 } from './types';
+import { messageOf } from '../utils/errors';
 
 export interface AnkiClientConfig {
 	endpoint: string;
@@ -22,14 +23,40 @@ export interface AnkiClientConfig {
 	transport: AnkiTransport;
 	timeoutMs?: number;
 	sleep?: (milliseconds: number) => Promise<void>;
-	timer?: (handler: () => void, milliseconds: number) => void;
+	timer?: (handler: () => void, milliseconds: number) => number;
+	clearTimer?: (timerId: number) => void;
+	debug?: boolean;
 }
 
 interface CallOptions {
 	write?: boolean;
 }
 
-const READ_ATTEMPTS = 3;
+interface TransportError {
+	message: string;
+	type: string;
+}
+
+const ATTEMPTS = 3;
+
+const TRANSPORT_ERRORS: Record<number, TransportError> = {
+	401: {
+		message: 'AnkiConnect rejected the API key',
+		type: 'authenticationRequired',
+	},
+	403: {
+		message: 'AnkiConnect rejected this origin',
+		type: 'permissionDenied',
+	},
+	405: {
+		message: 'AnkiConnect requires POST',
+		type: 'invalidRequest',
+	},
+	413: {
+		message: 'The request is too large for AnkiConnect',
+		type: 'requestTooLarge',
+	},
+};
 
 export class AnkiClient {
 	private readonly endpoint: string;
@@ -37,7 +64,9 @@ export class AnkiClient {
 	private readonly transport: AnkiTransport;
 	private readonly timeoutMs: number;
 	private readonly sleep: (milliseconds: number) => Promise<void>;
-	private readonly timer: (handler: () => void, milliseconds: number) => void;
+	private readonly timer: (handler: () => void, milliseconds: number) => number;
+	private readonly clearTimer: (timerId: number) => void;
+	private readonly debug: boolean;
 	private nextId = 1;
 	private session: string | null = null;
 	private description: ApiDescription | null = null;
@@ -54,6 +83,9 @@ export class AnkiClient {
 		this.timer =
 			config.timer ??
 			((handler, milliseconds) => window.setTimeout(handler, milliseconds));
+		this.clearTimer =
+			config.clearTimer ?? ((timerId) => window.clearTimeout(timerId));
+		this.debug = config.debug ?? false;
 	}
 
 	get cachedSession(): string | null {
@@ -62,6 +94,18 @@ export class AnkiClient {
 
 	private sessionParams(): Record<string, string> {
 		return this.session === null ? {} : { session: this.session };
+	}
+
+	private withTimeout<T>(promise: Promise<T>): Promise<T> {
+		let timerId: number | undefined;
+		const timeout = new Promise<never>((_, reject) => {
+			timerId = this.timer(() => {
+				reject(new Error('AnkiConnect request timed out'));
+			}, this.timeoutMs);
+		});
+		return Promise.race([promise, timeout]).finally(() => {
+			if (timerId !== undefined) this.clearTimer(timerId);
+		});
 	}
 
 	private async send(body: string): Promise<TransportResponse> {
@@ -82,99 +126,75 @@ export class AnkiClient {
 		params: Record<string, unknown>,
 		options: CallOptions,
 	): Promise<T> {
-		let attempt = 0;
+		const id = this.nextId;
+		this.nextId += 1;
+		const body = JSON.stringify({
+			jsonrpc: '2.0',
+			id,
+			method,
+			params,
+		});
+		if (this.debug) {
+			console.debug('[obsidian-to-anki] request', { id, method, params });
+		}
 
-		for (;;) {
-			const id = this.nextId;
-			this.nextId += 1;
-			const body = JSON.stringify({
-				jsonrpc: '2.0',
+		let response: TransportResponse;
+		try {
+			response = await this.withTimeout(this.send(body));
+		} catch (error) {
+			if (this.debug) {
+				console.debug('[obsidian-to-anki] transport error', {
+					method,
+					message: messageOf(error),
+				});
+			}
+			throw new AnkiConnectError(messageOf(error), {
+				type: options.write ? 'unknownOutcome' : 'connection',
+				retryable: options.write !== true,
+			});
+		}
+
+		if (this.debug) {
+			console.debug('[obsidian-to-anki] response', {
 				id,
 				method,
-				params,
+				status: response.status,
 			});
-
-			let response: TransportResponse;
-			try {
-				response = await Promise.race([
-					this.send(body),
-					new Promise<never>((_, reject) => {
-						this.timer(() => {
-							reject(new Error('AnkiConnect request timed out'));
-						}, this.timeoutMs);
-					}),
-				]);
-			} catch (error) {
-				if (options.write) {
-					throw new AnkiConnectError(
-						error instanceof Error ? error.message : 'Request failed',
-						{ type: 'unknownOutcome' },
-					);
-				}
-				if (attempt < READ_ATTEMPTS - 1) {
-					attempt += 1;
-					await this.sleep(250 * 2 ** attempt);
-					continue;
-				}
-				throw new AnkiConnectError(
-					error instanceof Error ? error.message : 'Request failed',
-					{ type: 'connection', retryable: true },
-				);
-			}
-
-			if (response.status !== 200) {
-				throw this.transportError(response.status);
-			}
-
-			let reply: JsonRpcResponse<T>;
-			try {
-				reply = JSON.parse(response.body) as JsonRpcResponse<T>;
-			} catch {
-				throw new AnkiConnectError('AnkiConnect returned invalid JSON', {
-					type: 'invalidResponse',
-				});
-			}
-
-			if (reply.id !== id) {
-				throw new AnkiConnectError('AnkiConnect returned an unexpected ID', {
-					type: 'invalidResponse',
-				});
-			}
-
-			if (reply.error) throw errorFromRpc(reply.error);
-			if (reply.result === undefined) {
-				throw new AnkiConnectError('AnkiConnect returned no result', {
-					type: 'invalidResponse',
-				});
-			}
-			return reply.result;
 		}
+		if (response.status !== 200) {
+			throw this.transportError(response.status);
+		}
+
+		let reply: JsonRpcResponse<T>;
+		try {
+			reply = JSON.parse(response.body) as JsonRpcResponse<T>;
+		} catch {
+			throw new AnkiConnectError('AnkiConnect returned invalid JSON', {
+				type: 'invalidResponse',
+			});
+		}
+
+		if (reply.id !== id) {
+			throw new AnkiConnectError('AnkiConnect returned an unexpected ID', {
+				type: 'invalidResponse',
+			});
+		}
+
+		if (reply.error) throw errorFromRpc(reply.error);
+		if (reply.result === undefined) {
+			throw new AnkiConnectError('AnkiConnect returned no result', {
+				type: 'invalidResponse',
+			});
+		}
+		return reply.result;
 	}
 
 	private transportError(status: number): AnkiConnectError {
-		if (status === 401) {
-			return new AnkiConnectError('AnkiConnect rejected the API key', {
-				type: 'authenticationRequired',
-			});
-		}
-		if (status === 403) {
-			return new AnkiConnectError('AnkiConnect rejected this origin', {
-				type: 'permissionDenied',
-			});
-		}
-		if (status === 405) {
-			return new AnkiConnectError('AnkiConnect requires POST', {
-				type: 'invalidRequest',
-			});
-		}
-		if (status === 413) {
-			return new AnkiConnectError('The request is too large for AnkiConnect', {
-				type: 'requestTooLarge',
-			});
-		}
-		return new AnkiConnectError(`AnkiConnect returned HTTP ${status}`, {
-			type: 'httpError',
-		});
+		const known = TRANSPORT_ERRORS[status];
+		return new AnkiConnectError(
+			known?.message ?? `AnkiConnect returned HTTP ${status}`,
+			{ type: known?.type ?? 'httpError' },
+		);
 	}
 
 	async call<T>(
@@ -192,7 +212,7 @@ export class AnkiClient {
 				const ankiError =
 					error instanceof AnkiConnectError
 						? error
-						: new AnkiConnectError(String(error));
+						: new AnkiConnectError(messageOf(error));
 
 				if (ankiError.type === 'unknownOutcome') throw ankiError;
 
@@ -202,16 +222,7 @@ export class AnkiClient {
 					continue;
 				}
 
-				if (options.write) {
-					if (ankiError.retryable && attempt < 2) {
-						attempt += 1;
-						await this.sleep(250 * 2 ** attempt);
-						continue;
-					}
-					throw ankiError;
-				}
-
-				if (ankiError.retryable && attempt < READ_ATTEMPTS - 1) {
+				if (ankiError.retryable && attempt < ATTEMPTS - 1) {
 					attempt += 1;
 					await this.sleep(250 * 2 ** attempt);
 					continue;
