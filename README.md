@@ -150,6 +150,10 @@ bun run check:read-only
 
 `check:read-only` fails if source code calls a vault-mutating Obsidian API.
 
+## How sync works
+
+For a guided tour of parsing, identity matching, hashing, planning, Anki execution, and every source file, see [docs/how-sync-works.md](docs/how-sync-works.md).
+
 ## Limitations
 
 - Desktop only.
