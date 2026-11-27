@@ -1,7 +1,7 @@
 {
-	"name": "obsidian-sample-plugin",
-	"version": "1.0.0",
-	"description": "This is a sample plugin for Obsidian (https://obsidian.md)",
+	"name": "obsidian-to-anki",
+	"version": "0.1.0",
+	"description": "Inline flashcards that sync to Anki through AnkiConnect API v1.",
 	"main": "main.js",
 	"type": "module",
 	"packageManager": "bun@1.4.4",
@@ -9,7 +9,9 @@
 		"dev": "bun esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && bun esbuild.config.mjs production",
 		"bump": "bun version-bump.ts",
-		"lint": "eslint ."
+		"lint": "eslint .",
+		"test": "bun test",
+		"check:read-only": "bun scripts/check-read-only.ts"
 	},
 	"keywords": [],
 	"license": "0-BSD",

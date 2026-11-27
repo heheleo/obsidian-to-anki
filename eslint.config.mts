@@ -13,6 +13,9 @@ export default defineConfig(
 		'package.json',
 		'bun.lock',
 		'tsconfig.json',
+		'tests',
+		'scripts',
+		'docs',
 	]),
 	{
 		languageOptions: {
