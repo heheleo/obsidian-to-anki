@@ -539,6 +539,58 @@ git commit -m "docs: document embedded card UUIDs"
 
 ---
 
+## Task 6: Follow-up cleanup — delete the legacy identity path
+
+**Gate:** only start this after every block in the target vaults has an embedded UUID and has synced successfully. Do not ship this in the same release as the migration.
+
+**Files:**
+- Modify: `src/parser/parse-note.ts`
+- Modify: `src/sync/matcher.ts`
+- Modify: `src/sync/resolution.ts`
+- Modify: `src/sync/state.ts`
+- Modify: `src/types.ts`
+- Modify: `src/obsidian/sync-service.ts`
+- Modify: tests that cover fallback matching, previews, or `FileEntry.order/hashes`
+
+- [ ] **Step 1: Make the UUID required**
+
+- A block with no ID is immediately assigned one; there is no long-lived “ID-less card” path.
+- Remove `sourceId: null` branches from the matcher and resolution.
+- Remove the legacy hash/similarity pairing and cross-file hash transfer.
+- Remove `CardEntry.preview` and `FileEntry.order/hashes` if no remaining code needs them.
+- Reduce `FileEntry` to the scan metadata still required (`path`, `mtime`, `size`, and any ID set).
+- Reduce `matcher.ts` to ID reconciliation or fold it into the sync service.
+
+- [ ] **Step 2: Delete the obsolete tests and add replacement coverage**
+
+- Replace fallback-matching tests with:
+  - duplicate-ID conflict,
+  - moved-ID reconciliation,
+  - missing-ID generation,
+  - orphan detection.
+- Keep hash tests for change detection; hashing is still needed for edits.
+
+- [ ] **Step 3: Verify**
+
+```bash
+bun test
+bun run check
+bun run build
+bun run lint
+bun run check:read-only
+```
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add src tests
+git commit -m "refactor: remove legacy hash identity path"
+```
+
+This task is what actually realizes the complexity reduction. Without it, the plugin carries both the old and new identity systems.
+
+---
+
 ## Self-Review Notes
 
 - The matcher keeps the legacy hash path only for blocks without a UUID. Do not remove it until every block in the vault has been migrated; otherwise pre-existing Anki notes lose their mapping.
