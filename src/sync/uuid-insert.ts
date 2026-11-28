@@ -1,4 +1,5 @@
-import { formatCardIdComment, parseCardIdLine } from '../parser/card-id';
+import type { ParsedCard } from '../types';
+import { formatCardIdComment, isCardId, parseCardIdLine } from '../parser/card-id';
 
 export interface CardIdInsertion {
 	/** 1-based line number of the closing fence. */
@@ -57,4 +58,19 @@ export function insertCardIdComments(
 	return lines.join('\n');
 }
 
-
+export function planMissingCardIds(
+	cards: ParsedCard[],
+	generateId: () => string,
+): CardIdInsertion[] {
+	const insertions: CardIdInsertion[] = [];
+	const seen = new Set<string>();
+	for (const card of cards) {
+		if (card.sourceId !== null) continue;
+		const id = generateId().trim();
+		if (!isCardId(id)) throw new Error(`Invalid anki-card ID "${id}"`);
+		if (seen.has(id)) throw new Error(`Duplicate anki-card ID "${id}"`);
+		seen.add(id);
+		insertions.push({ afterLine: card.lineEnd, id });
+	}
+	return insertions;
+}

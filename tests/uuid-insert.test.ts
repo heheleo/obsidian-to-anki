@@ -65,4 +65,3 @@ test('rejects an insertion line past the end of the file', () => {
 		insertCardIdComments('```\n', [{ afterLine: 9, id: a }]),
 	).toThrow('past the file');
 });
-

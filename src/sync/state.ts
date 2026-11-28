@@ -183,7 +183,6 @@ export function normalizeState(raw: unknown): PersistedState {
 	return state;
 }
 
-
 export function clearCardIndex(state: PersistedState): void {
 	state.cards = {};
 	state.files = {};

@@ -300,7 +300,7 @@ A UUID must identify exactly one block.
 
 - Two blocks with the same UUID in one file: parse error, and the file does not sync.
 - The same UUID in two live, indexed files: conflict, and neither block is written to Anki.
-- A file that has never been indexed can hide a duplicate until **Sync vault** parses it.
+- A live file that is not parsed in a sync (including one that was never indexed) can hide a duplicate until **Sync vault** parses it.
 - A UUID in a file with no state entry is treated as a new card. That is correct for a new ID, but if state was lost it can duplicate an existing note.
 
 ### Moves, deletions, and orphans
@@ -605,7 +605,8 @@ noteId exists and current hash ≠ synced hash → modified
 - No two-way deletion or scheduling sync.
 - State is local. Losing `data.json` can cause duplicates.
 - UUIDs are stored in the note, not in Anki, so state loss can still break the link.
-- External formatters or manual editing can remove a UUID comment. The next sync writes it again.
+- External formatters or manual editing can remove a UUID comment. The next sync writes a fresh one and creates a new Anki note; the old note is left behind.
+- Upgrading from a pre-UUID state leaves old cards orphaned on the first sync, so orphan cleanup may offer their notes for deletion.
 - Report rows use the UUID from the comment, so you can search for it in your notes.
 - The plugin writes only UUID comments, never card content, decks, or models.
 

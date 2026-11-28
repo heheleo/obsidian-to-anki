@@ -178,3 +178,43 @@ test('defaults current paths from the parsed file list', () => {
 	});
 	expect(result.files['A.md']?.newCards[0]?.cardId).toBe(id);
 });
+
+
+test('an orphaned card does not conflict with a live file that no longer has it', () => {
+	const state = createEmptyState();
+	state.cards = {
+		[id]: entry(id, 'note-a', 'h-a', { file: 'A.md', status: 'orphaned' }),
+	};
+	const result = matchVault({
+		files: [
+			{
+				file: 'B.md',
+				cards: [card('B', 'h-b', { file: 'B.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+	});
+	expect(result.files['B.md']?.assignments[0]?.cardId).toBe(id);
+	expect(result.ambiguous).toEqual([]);
+	expect(result.orphanedIds).toEqual([]);
+});
+
+test('conflicted IDs are never offered for orphan cleanup', () => {
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'A.md' }) };
+	const result = matchVault({
+		files: [
+			{
+				file: 'B.md',
+				cards: [card('B', 'h-b', { file: 'B.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+	});
+	expect(result.ambiguous.length).toBeGreaterThan(0);
+	expect(result.orphanedIds).not.toContain(id);
+});

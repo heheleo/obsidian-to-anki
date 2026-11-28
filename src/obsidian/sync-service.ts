@@ -33,6 +33,7 @@ import type {
 import { messageOf } from '../utils/errors';
 import { CardRenderer } from './card-renderer';
 import { openOrphanCleanup } from './orphan-cleanup';
+import { planMissingCardIds } from '../sync/uuid-insert';
 import { writeCardIds } from './uuid-writer';
 import { SyncReportModal } from './report-modal';
 
@@ -207,10 +208,7 @@ export class SyncService {
 		const missing = parsed.cards.filter((card) => card.sourceId === null);
 		if (missing.length === 0) return { parsed, added: 0 };
 
-		const insertions = missing.map((card) => ({
-			afterLine: card.lineEnd,
-			id: crypto.randomUUID(),
-		}));
+		const insertions = planMissingCardIds(missing, () => crypto.randomUUID());
 		await writeCardIds(this.host.app, file, insertions);
 		return {
 			parsed: await this.parsePath(file, true),
@@ -336,25 +334,25 @@ export class SyncService {
 				}
 				const parsed = await this.parsePath(file);
 				parseIssues.push(...parsed.issues);
-				let migrated = parsed;
+				let prepared = parsed;
 				if (parsed.fullyValid && parsed.cards.some((card) => card.sourceId === null)) {
 					try {
 						const result = await this.ensureMissingIds(file, parsed);
-						migrated = result.parsed;
-						parseIssues.push(...migrated.issues);
+						prepared = result.parsed;
+						parseIssues.push(...prepared.issues);
 					} catch (error) {
 						parseIssues.push({
 							file: file.path,
 							line: 1,
 							message: `Could not write card IDs: ${messageOf(error)}`,
 						});
-						migrated = { ...parsed, fullyValid: false };
+						prepared = { ...parsed, fullyValid: false };
 					}
 				}
 				changed.push({
 					file: file.path,
-					cards: migrated.cards,
-					fullyValid: migrated.fullyValid,
+					cards: prepared.cards,
+					fullyValid: prepared.fullyValid,
 				});
 			}
 
@@ -393,6 +391,7 @@ export class SyncService {
 					entry.hash = assignment.card.hash;
 					entry.tags = [...assignment.card.tags];
 					entry.preview = assignment.card.preview;
+					if (entry.status === 'orphaned') entry.status = 'synced';
 				}
 			}
 
@@ -487,9 +486,23 @@ export class SyncService {
 
 	async resetCardIndex(): Promise<void> {
 		if (this.syncing) throw new Error('A sync is already running');
-		clearCardIndex(this.state());
-		await this.host.savePluginData();
-		this.emit();
+		this.syncing = true;
+		const previousCards = this.state().cards;
+		const previousFiles = this.state().files;
+		const previousResult = this.lastResult;
+		try {
+			clearCardIndex(this.state());
+			this.lastResult = null;
+			await this.host.savePluginData();
+			this.emit();
+		} catch (error) {
+			this.state().cards = previousCards;
+			this.state().files = previousFiles;
+			this.lastResult = previousResult;
+			throw error;
+		} finally {
+			this.syncing = false;
+		}
 	}
 
 	async testConnection(): Promise<string> {

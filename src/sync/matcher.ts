@@ -151,6 +151,7 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 		}
 	}
 	for (const entry of Object.values(input.state.cards)) {
+		if (entry.status === 'orphaned') continue;
 		if (parsedFiles.has(entry.file)) continue;
 		if (!currentPaths.has(entry.file)) continue;
 		addOwner(entry.id, entry.file, 1);

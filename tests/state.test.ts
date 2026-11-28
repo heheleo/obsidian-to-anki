@@ -149,7 +149,6 @@ describe('normalizeState', () => {
 	});
 });
 
-
 test('clears cards and files while preserving cached metadata', () => {
 	const state = createEmptyState();
 	state.cards = { a: entry('a', 'note-a', 'h-a') };
@@ -163,4 +162,21 @@ test('clears cards and files while preserving cached metadata', () => {
 	expect(state.noteTypes).toEqual({ Basic: noteType });
 	expect(state.decks).toEqual({ Default: deck });
 	expect(state.metadataUpdatedAt).toBe(1234);
+});
+
+test('loads legacy file entries with order and hashes', () => {
+	const state = normalizeState({
+		version: 1,
+		files: {
+			'A.md': {
+				path: 'A.md',
+				mtime: 1,
+				size: 2,
+				order: ['a'],
+				hashes: ['h-a'],
+			},
+		},
+		cards: {},
+	});
+	expect(state.files['A.md']).toEqual({ path: 'A.md', mtime: 1, size: 2 });
 });

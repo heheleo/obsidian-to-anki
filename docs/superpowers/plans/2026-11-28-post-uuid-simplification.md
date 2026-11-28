@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-28-post-uuid-simplification-design.md`
 
+**Status:** Implemented on `simplify-post-uuid`. Task 2's planner was folded into `planMissingCardIds(cards, generateId)`; the remaining checkboxes describe the completed work.
+
 ## Global Constraints
 
 - UUID comments remain the only vault writes.
