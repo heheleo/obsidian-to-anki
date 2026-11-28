@@ -97,6 +97,7 @@ Text: The capital of Australia is {Canberra}.
 - Auto-numbered markers take the lowest unused group, left to right.
 - `\{`, `\}`, and `\|` escape literals.
 - Shorthand is ignored inside math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), inline code, and fenced code.
+- Anki receives inline `$x$` as `\(x\)` and display `$$x$$` as `\[x\]`; existing Anki delimiters pass through.
 - Native `{{c1::...}}` syntax passes through unchanged.
 
 Full examples are in [docs/syntax.md](docs/syntax.md).

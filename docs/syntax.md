@@ -54,6 +54,7 @@ The plugin compiles single-brace shorthand to Anki's native cloze syntax before 
 - `\{` and `\}` produce literal braces.
 - `\|` produces a literal pipe.
 - Shorthand is ignored inside math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), inline code, and fenced code. `$\frac{1}{2}$` is left alone.
+- For Anki, inline `$...$` is converted to `\(...\)` and display `$$...$$` to `\[...\]`. Existing Anki delimiters pass through. Obsidian keeps the dollar syntax in the source.
 - Nested shorthand is not supported in this MVP; the block reports a validation error instead.
 
 The compiled cloze text is what is validated, hashed, and sent to Anki. The source keeps the shorthand.

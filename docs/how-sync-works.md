@@ -163,6 +163,16 @@ Compilation rules:
 - Repeating an explicit group number puts several deletions on one card.
 - `\{`, `\}`, and `\|` escape literal characters.
 - Math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), inline code, and fenced code are left alone.
+
+### Math for Anki
+
+The source keeps Obsidian's dollar delimiters. Before rendering a field for Anki, `src/parser/math.ts` extracts math outside code, renders a placeholder instead, and restores it as Anki syntax:
+
+- inline `$x$` becomes `\(x\)`
+- display `$$x$$` becomes `\[x\]`
+- existing `\(...\)` and `\[...\]` pass through
+
+Math characters are HTML-escaped (`<`, `>`, `&`) before insertion. Escaped dollars, inline code, and fenced code are not transformed.
 - Nested shorthand and unbalanced markers are errors.
 - A cloze block with no markers after compilation is a validation error.
 
@@ -478,6 +488,7 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | `src/parser/parse-note.ts` | Frontmatter, fences, UUID comments, YAML, model/deck/tag resolution, validation, cloze compilation, hashing. |
 | `src/parser/card-id.ts` | UUID syntax and the `<!-- anki-card: ... -->` comment. |
 | `src/parser/cloze.ts` | Single-brace cloze compiler: groups, hints, escapes, math and code protection. |
+| `src/parser/math.ts` | Extracts `$`/`$$` math from note fields and converts it to Anki's `\(...\)`/`\[...\]` syntax. |
 | `src/parser/validate.ts` | Note-type metadata, tag normalization, scalar conversion, cloze field lookup. |
 
 ### Sync core
@@ -539,7 +550,7 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 
 ### Tests
 
-Tests mirror the modules. `tests/parser/` covers UUID comments, cloze, and note parsing. The top-level tests cover hashing, state, settings, source selection, matching, resolution, planning, execution, UUID insertion, retry selection, reporting, cloze display, the Anki client, metadata, coverage, and the read-only guard.
+Tests mirror the modules. `tests/parser/` covers UUID comments, cloze, math conversion, and note parsing. The top-level tests cover hashing, state, settings, source selection, matching, resolution, planning, execution, UUID insertion, retry selection, reporting, cloze display, the Anki client, metadata, coverage, and the read-only guard.
 
 Run them with `bun run test`.
 
