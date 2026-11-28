@@ -73,6 +73,8 @@ export interface PersistedState {
 export interface CardDraft {
 	file: string;
 	lineStart: number;
+	lineEnd: number;
+	sourceId: string | null;
 	model: string;
 	deck: string;
 	tags: string[];

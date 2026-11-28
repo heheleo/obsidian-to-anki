@@ -28,10 +28,14 @@ const RULES: Array<{ rule: string; pattern: RegExp }> = [
 	{ rule: 'vault.adapter.remove', pattern: /\bvault\.adapter\.remove\s*\(/ },
 ];
 
-export function findForbiddenVaultWrites(files: SourceFile[]): Finding[] {
+export function findForbiddenVaultWrites(
+	files: SourceFile[],
+	allowedPaths: ReadonlySet<string> = new Set(),
+): Finding[] {
 	const findings: Finding[] = [];
 
 	for (const file of files) {
+		if (allowedPaths.has(file.path.replace(/\\/g, '/'))) continue;
 		const lines = file.text.split('\n');
 		for (const [lineIndex, line] of lines.entries()) {
 			for (const { rule, pattern } of RULES) {
@@ -64,6 +68,7 @@ if (import.meta.main) {
 	const root = process.cwd();
 	const findings = findForbiddenVaultWrites(
 		readSourceFiles(join(root, 'src'), root),
+		new Set(['src/obsidian/uuid-writer.ts']),
 	);
 
 	if (findings.length === 0) {

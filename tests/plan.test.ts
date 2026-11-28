@@ -119,3 +119,16 @@ test('retries a create when the local card never got an Anki note', () => {
 	expect(plan.creates).toEqual([{ card: current, cardId: 'a' }]);
 	expect(plan.updates).toEqual([]);
 });
+
+test('treats an assignment without local state as a create', () => {
+	const current = card('A', 'h-a');
+	const plan = planSync({
+		assignments: [{ card: current, cardId: 'a' }],
+		newCards: [],
+		cardsById: {},
+		orphanedIds: [],
+		ambiguous: [],
+	});
+	expect(plan.creates).toEqual([{ card: current, cardId: 'a' }]);
+	expect(plan.updates).toEqual([]);
+});

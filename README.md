@@ -2,11 +2,11 @@
 
 Inline flashcards in Obsidian notes, synced one-way to Anki through AnkiConnect API v1.
 
-Each fenced `anki` block renders as a card in Live Preview and Reading view. Obsidian remains the source of truth: the plugin reads notes and writes only to Anki.
+Each fenced `anki` block renders as a card in Live Preview and Reading view. Obsidian remains the source of truth: the plugin reads notes and writes to Anki, plus one hidden card-ID comment per block.
 
 ## Requirements
 
-- Obsidian desktop 1.5 or newer.
+- Obsidian desktop 1.13.0 or newer (declarative settings API).
 - Anki desktop with an AnkiConnect build that exposes the **API v1** endpoint (`POST /api/v1`, JSON-RPC 2.0).
 - [Bun](https://bun.sh) for development.
 
@@ -107,6 +107,7 @@ Full examples are in [docs/syntax.md](docs/syntax.md).
 - **Sync vault** — incremental sync of changed notes.
 - **Retry failed cards** — retry non-review errors.
 - **Test Anki connection** — verify the endpoint and API version.
+- **Embed card identifiers** — add missing UUID comments without syncing (connect once first so note types are cached).
 - **Clean up orphaned Anki notes** — explicitly delete notes whose blocks are gone.
 - **Show last sync report** — reopen the last result.
 
@@ -115,10 +116,12 @@ The ribbon icon also runs **Sync vault**.
 ## Sync behaviour
 
 - Sync is always explicit. There is no auto-sync or debounced save sync.
-- The plugin never writes to your vault. It reads the active editor buffer (including unsaved changes) or the file on disk.
+- The plugin writes only one hidden `<!-- anki-card: ... -->` UUID comment after a block when it is missing. It never edits card fields, decks, models, or other note content.
+- It reads the active editor buffer (including unsaved changes) or the file on disk.
 - Anki-side edits are ignored. Changing a card in Obsidian updates the same Anki note.
 - Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
-- Card identity is maintained in plugin state using content hashes and per-file matching; you do not author IDs.
+- Card identity is the UUID embedded after the block. Existing notes are migrated automatically on sync, or ahead of time with **Embed card identifiers**.
+- Duplicate UUIDs are rejected as conflicts; never copy a whole block including its ID comment.
 - New cards are created with Anki's duplicate check disabled by default; change **Allow duplicate notes** in settings if you want Anki to reject duplicates.
 - Images, audio, PDFs, and other media are not uploaded in this MVP. Embedded media may appear as broken links in Anki; media support is a later slice.
 
@@ -142,13 +145,20 @@ Because the real v1 server is installed on the user's machine, the implementatio
 
 ```bash
 bun test
+bun run test:coverage
 bun run check
 bun run build
 bun run lint
 bun run check:read-only
 ```
 
-`check:read-only` fails if source code calls a vault-mutating Obsidian API.
+`test:coverage` enforces the thresholds in `bunfig.toml` (99% lines and functions) and also fails when an in-scope `src/` module never appears in the report, so a new file cannot escape the gate by not being imported by a test. Modules that need a live Obsidian app or the Svelte compiler (`src/main.ts`, `src/obsidian/**`, and the widget bindings) are excluded from the coverage denominator; `svelte-check`, the production build, and the scratch-vault smoke test cover them.
+
+`check:read-only` fails if source code calls a vault-mutating Obsidian API outside the single allowlisted UUID writer (`src/obsidian/uuid-writer.ts`).
+
+## How sync works
+
+For a guided tour of parsing, identity matching, hashing, planning, Anki execution, and every source file, see [docs/how-sync-works.md](docs/how-sync-works.md).
 
 ## Limitations
 

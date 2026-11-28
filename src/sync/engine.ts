@@ -277,6 +277,29 @@ async function recreateMissingNote(
 	}
 }
 
+async function moveNoteCards(
+	cardIds: string[],
+	deck: string,
+	runtime: SyncRuntime,
+): Promise<void> {
+	if (cardIds.length === 0) {
+		throw new AnkiConnectError('No Anki card IDs available for a deck move', {
+			type: 'invalidState',
+		});
+	}
+	const moved = await runtime.client.moveCards(cardIds, deck);
+	const failed = moved.find((item) => item.error);
+	if (failed?.error) {
+		throw new AnkiConnectError(failed.error.message, {
+			code: failed.error.code,
+			type:
+				typeof failed.error.data?.['type'] === 'string'
+					? failed.error.data['type']
+					: 'moveFailed',
+		});
+	}
+}
+
 async function syncUpdate(
 	update: PlannedUpdate,
 	runtime: SyncRuntime,
@@ -306,9 +329,25 @@ async function syncUpdate(
 		fields[name] = sourceFields[name] ?? update.card.fields[name] ?? '';
 	}
 	for (const name of update.fieldDiff.removedNames) fields[name] = '';
+	const hasFields = Object.keys(fields).length > 0;
 	const patch: { fields?: Record<string, string>; tags?: string[] } = {};
-	if (Object.keys(fields).length > 0) patch.fields = fields;
+	if (hasFields) patch.fields = fields;
 	if (update.tagsChanged) patch.tags = [...update.card.tags];
+
+	if (!hasFields && !update.tagsChanged) {
+		try {
+			if (update.deckChanged) {
+				await moveNoteCards(entry.cardIds, update.card.deck, runtime);
+				result.updated += 1;
+			} else {
+				result.skipped += 1;
+			}
+			setSynced(entry, update.card, runtime.now());
+		} catch (error) {
+			recordFailure(result, entry, errorKindOf(error), messageOf(error));
+		}
+		return;
+	}
 
 	try {
 		let note: AnkiNote;
@@ -328,17 +367,7 @@ async function syncUpdate(
 
 		if (update.deckChanged) {
 			const cardIds = note.cardIds.length > 0 ? note.cardIds : entry.cardIds;
-			const moved = await runtime.client.moveCards(cardIds, update.card.deck);
-			const failed = moved.find((item) => item.error);
-			if (failed?.error) {
-				throw new AnkiConnectError(failed.error.message, {
-					code: failed.error.code,
-					type:
-						typeof failed.error.data?.['type'] === 'string'
-							? failed.error.data['type']
-							: 'moveFailed',
-				});
-			}
+			await moveNoteCards(cardIds, update.card.deck, runtime);
 		}
 		setSynced(entry, update.card, runtime.now());
 		result.updated += 1;

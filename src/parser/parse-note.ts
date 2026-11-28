@@ -1,5 +1,6 @@
 import type { CardDraft, ParsedCard } from '../types';
 import { compileCloze } from './cloze';
+import { parseCardIdLine } from './card-id';
 import { hashCard } from '../sync/hash';
 import { messageOf } from '../utils/errors';
 import { isRecord } from '../utils/guards';
@@ -92,6 +93,7 @@ function frontmatterDefaults(
 
 interface Fence {
 	lineStart: number;
+	lineEnd: number;
 	body: string;
 }
 
@@ -129,6 +131,7 @@ function findFences(text: string, file: string, issues: ParseIssue[]): Fence[] {
 
 		fences.push({
 			lineStart: i + 1,
+			lineEnd: close + 1,
 			body: lines.slice(i + 1, close).join('\n'),
 		});
 		i = close;
@@ -218,6 +221,32 @@ function previewOf(fields: Record<string, string>, fieldNames: string[]): string
 	return first.replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
+interface CardIdLookup {
+	id: string | null;
+	line: number | null;
+	error: string | null;
+}
+
+function cardIdAfterFence(lines: string[], fence: Fence): CardIdLookup {
+	let index = fence.lineEnd;
+	let blanks = 0;
+	while (index < lines.length && blanks <= 2) {
+		const line = lines[index] ?? '';
+		if (line.trim().length === 0) {
+			blanks += 1;
+			index += 1;
+			continue;
+		}
+		const parsed = parseCardIdLine(line);
+		if (parsed === null) return { id: null, line: null, error: null };
+		if ('error' in parsed) {
+			return { id: null, line: index + 1, error: parsed.error };
+		}
+		return { id: parsed.id, line: index + 1, error: null };
+	}
+	return { id: null, line: null, error: null };
+}
+
 export async function parseNoteFile(
 	text: string,
 	ctx: ParseContext,
@@ -225,8 +254,29 @@ export async function parseNoteFile(
 	const issues: ParseIssue[] = [];
 	const defaults = frontmatterDefaults(text, ctx, issues);
 	const cards: ParsedCard[] = [];
+	const lines = text.split('\n');
+	const seenIds = new Set<string>();
 
 	for (const fence of findFences(text, ctx.sourcePath, issues)) {
+		const cardId = cardIdAfterFence(lines, fence);
+		if (cardId.error !== null) {
+			issues.push({
+				file: ctx.sourcePath,
+				line: cardId.line ?? fence.lineStart,
+				message: cardId.error,
+			});
+		}
+		if (cardId.id !== null) {
+			if (seenIds.has(cardId.id)) {
+				issues.push({
+					file: ctx.sourcePath,
+					line: cardId.line ?? fence.lineStart,
+					message: `Duplicate anki-card ID "${cardId.id}"`,
+				});
+			} else {
+				seenIds.add(cardId.id);
+			}
+		}
 		let block: unknown;
 		try {
 			block = ctx.parseYaml(fence.body);
@@ -288,6 +338,8 @@ export async function parseNoteFile(
 		const draft: CardDraft = {
 			file: ctx.sourcePath,
 			lineStart: fence.lineStart,
+			lineEnd: fence.lineEnd,
+			sourceId: cardId.id,
 			model: values.model.name,
 			deck: values.deck,
 			tags: values.tags,

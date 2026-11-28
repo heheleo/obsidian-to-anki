@@ -11,6 +11,8 @@
 		"bump": "bun version-bump.ts",
 		"lint": "eslint .",
 		"test": "bun test",
+		"test:coverage": "bun test --coverage && bun run check:coverage",
+		"check:coverage": "bun scripts/check-coverage.ts",
 		"check:read-only": "bun scripts/check-read-only.ts",
 		"check": "svelte-check --tsconfig tsconfig.json"
 	},

@@ -8,6 +8,8 @@ export function card(
 	return {
 		file: 'A.md',
 		lineStart: 1,
+		lineEnd: 5,
+		sourceId: null,
 		model: 'Basic',
 		deck: 'Default',
 		tags: [],

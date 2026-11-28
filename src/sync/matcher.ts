@@ -121,8 +121,39 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	const old = oldItems(input);
 	const usedOld = new Set<number>();
 	const assignedByNew = new Map<number, string>();
+	const ambiguous: Ambiguity[] = [];
+
+	const sourceIndices = new Map<string, number[]>();
+	for (const [index, card] of input.cards.entries()) {
+		if (!card.sourceId) continue;
+		const indices = sourceIndices.get(card.sourceId) ?? [];
+		indices.push(index);
+		sourceIndices.set(card.sourceId, indices);
+	}
+	const duplicateIndices = new Set<number>();
+	for (const [id, indices] of sourceIndices) {
+		if (indices.length < 2) continue;
+		for (const index of indices) {
+			duplicateIndices.add(index);
+			ambiguous.push({
+				file: input.file,
+				lineStart: input.cards[index]?.lineStart ?? 0,
+				reason: `Duplicate anki-card ID "${id}"`,
+			});
+		}
+	}
+
+	for (const [index, card] of input.cards.entries()) {
+		if (!card.sourceId || duplicateIndices.has(index)) continue;
+		const entry = input.cardsById[card.sourceId];
+		if (!entry) continue;
+		assignedByNew.set(index, card.sourceId);
+		const previous = old.find((candidate) => candidate.cardId === card.sourceId);
+		if (previous) usedOld.add(previous.index);
+	}
 
 	for (const [newIndex, card] of input.cards.entries()) {
+		if (card.sourceId !== null || duplicateIndices.has(newIndex)) continue;
 		let best: OldItem | null = null;
 		let bestDistance = Number.POSITIVE_INFINITY;
 		for (const candidate of old) {
@@ -142,14 +173,22 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 
 	const unmatchedNew = input.cards
 		.map((card, index) => ({ card, index }))
-		.filter(({ index }) => !assignedByNew.has(index));
+		.filter(
+			({ card, index }) =>
+				card.sourceId === null &&
+				!duplicateIndices.has(index) &&
+				!assignedByNew.has(index),
+		);
 	const unmatchedOld = old.filter((candidate) => !usedOld.has(candidate.index));
 
-	const ambiguous: Ambiguity[] = [];
-
 	if (unmatchedNew.length === unmatchedOld.length) {
-		for (const [offset, item] of unmatchedNew.entries()) {
-			const previous = unmatchedOld[offset]!;
+		const remainingOld = [...unmatchedOld];
+		for (const item of unmatchedNew) {
+			const offset = remainingOld.findIndex(
+				(previous) => input.cardsById[previous.cardId]?.model === item.card.model,
+			);
+			if (offset === -1) continue;
+			const previous = remainingOld.splice(offset, 1)[0]!;
 			assignedByNew.set(item.index, previous.cardId);
 			usedOld.add(previous.index);
 		}
@@ -176,6 +215,11 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 			let bestScore = 0.5;
 			for (const [oldOffset, previous] of remainingOld.entries()) {
 				for (const [newOffset, next] of remainingNew.entries()) {
+					if (
+						input.cardsById[previous.cardId]?.model !== next.card.model
+					) {
+						continue;
+					}
 					const score = similarity(
 						previewTokens(previous.cardId),
 						newTokens.get(next.index)!,
@@ -212,6 +256,7 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	const hashes: string[] = [];
 
 	for (const [index, card] of input.cards.entries()) {
+		if (duplicateIndices.has(index)) continue;
 		const cardId = assignedByNew.get(index);
 		if (cardId) {
 			assignments.push({ card, cardId });
@@ -219,7 +264,8 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 			hashes.push(card.hash);
 			continue;
 		}
-		const generated = input.generateId();
+		const sourceId = card.sourceId;
+		const generated = sourceId ?? input.generateId();
 		newCards.push({ card, cardId: generated });
 		order.push(generated);
 		hashes.push(card.hash);
@@ -244,6 +290,28 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	};
 }
 
+export function findMovedCardId(
+	card: ParsedCard,
+	state: PersistedState,
+	currentPaths: ReadonlySet<string>,
+): string | null {
+	const candidates = new Set<string>();
+	for (const [path, file] of Object.entries(state.files)) {
+		if (currentPaths.has(path)) continue;
+		for (const cardId of file.order) {
+			const entry = state.cards[cardId];
+			if (!entry || entry.noteId === null) continue;
+			if (entry.model !== card.model) continue;
+			if (entry.hash !== card.hash) continue;
+			candidates.add(cardId);
+		}
+	}
+	if (candidates.size > 1) {
+		throw new Error('Multiple moved cards match this block');
+	}
+	return [...candidates][0] ?? null;
+}
+
 export function matchVault(input: MatchVaultInput): MatchVaultResult {
 	const currentPaths = new Set(
 		input.currentPaths ?? input.files.map((file) => file.file),
@@ -263,6 +331,69 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 		});
 		results[file.file] = result;
 		ambiguous.push(...result.ambiguous);
+	}
+
+	const owners = new Map<
+		string,
+		Array<{ file: string; lineStart: number }>
+	>();
+	const addOwner = (cardId: string, file: string, lineStart: number): void => {
+		const list = owners.get(cardId) ?? [];
+		if (!list.some((owner) => owner.file === file)) {
+			list.push({ file, lineStart });
+		}
+		owners.set(cardId, list);
+	};
+
+	const parsedFiles = new Set(Object.keys(results));
+	for (const [file, result] of Object.entries(results)) {
+		const lines = new Map<string, number>();
+		for (const assignment of result.assignments) {
+			lines.set(assignment.cardId, assignment.card.lineStart);
+		}
+		for (const next of result.newCards) {
+			if (!lines.has(next.cardId)) lines.set(next.cardId, next.card.lineStart);
+		}
+		for (const cardId of result.nextFile.order) {
+			addOwner(cardId, file, lines.get(cardId) ?? 1);
+		}
+	}
+	for (const path of currentPaths) {
+		if (parsedFiles.has(path)) continue;
+		const previous = input.state.files[path];
+		for (const cardId of previous?.order ?? []) {
+			addOwner(cardId, path, 1);
+		}
+	}
+
+	const conflictIds = new Set<string>();
+	for (const [cardId, occurrences] of owners) {
+		if (occurrences.length < 2) continue;
+		conflictIds.add(cardId);
+		for (const occurrence of occurrences) {
+			ambiguous.push({
+				file: occurrence.file,
+				lineStart: occurrence.lineStart,
+				reason: `Card ID "${cardId}" appears in multiple live files`,
+			});
+		}
+	}
+	if (conflictIds.size > 0) {
+		for (const result of Object.values(results)) {
+			result.assignments = result.assignments.filter(
+				(assignment) => !conflictIds.has(assignment.cardId),
+			);
+			result.newCards = result.newCards.filter(
+				(next) => !conflictIds.has(next.cardId),
+			);
+		}
+	}
+
+	const assignedByFile = new Map<string, string>();
+	for (const [file, result] of Object.entries(results)) {
+		for (const assignment of result.assignments) {
+			assignedByFile.set(assignment.cardId, file);
+		}
 	}
 
 	const missingFiles = Object.keys(input.state.files).filter(
@@ -288,6 +419,16 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 	const transferred = new Set<string>();
 	for (const candidate of missingCandidates) {
 		if (transferred.has(candidate.cardId)) continue;
+		const target = assignedByFile.get(candidate.cardId);
+		if (target && target !== candidate.fromFile) {
+			transferred.add(candidate.cardId);
+			transfers.push({
+				cardId: candidate.cardId,
+				fromFile: candidate.fromFile,
+				toFile: target,
+			});
+			continue;
+		}
 		const entry = input.state.cards[candidate.cardId];
 		if (!entry) continue;
 

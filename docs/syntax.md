@@ -58,6 +58,26 @@ The plugin compiles single-brace shorthand to Anki's native cloze syntax before 
 
 The compiled cloze text is what is validated, hashed, and sent to Anki. The source keeps the shorthand.
 
+## Card IDs
+
+Every synced block gets a plugin-generated UUID in a hidden HTML comment immediately after the closing fence:
+
+````markdown
+```anki
+Front: 猫
+Back: cat
+```
+<!-- anki-card: 550e8400-e29b-41d4-a716-446655440000 -->
+````
+
+- You do not author this value. The plugin inserts it on the first sync, or when you run **Embed card identifiers**.
+- The UUID is the card's stable identity and the key used in plugin state.
+- The comment is hidden in Reading view; it is visible in source mode.
+- Do not copy the comment with the block. Two blocks with the same UUID are rejected as a conflict.
+- If you delete the comment, the next sync usually re-embeds the existing UUID. If the card was also heavily edited or its model changed, matching may not be confident; run **Embed card identifiers** first when repairing many files.
+- Existing notes are migrated automatically. The plugin reuses the UUID already stored in `data.json`, so the Anki note link is preserved.
+- **Embed card identifiers** requires the note-type cache from one prior Anki connection.
+
 ## Metadata keys
 
 The reserved keys are:
