@@ -120,8 +120,9 @@ The ribbon icon also runs **Sync vault**.
 - It reads the active editor buffer (including unsaved changes) or the file on disk.
 - Anki-side edits are ignored. Changing a card in Obsidian updates the same Anki note.
 - Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
-- Card identity is the UUID embedded after the block. Existing notes are migrated automatically on sync, or ahead of time with **Embed card identifiers**.
+- Card identity is the UUID embedded after the block. A block without a UUID gets a fresh one; the plugin does not reuse an old hash-based mapping.
 - Duplicate UUIDs are rejected as conflicts; never copy a whole block including its ID comment.
+- **Reset card index** in settings forgets the UUID-to-note mapping while keeping settings and cached metadata. The next sync creates new notes for existing Anki cards; it does not delete them.
 - New cards are created with Anki's duplicate check disabled by default; change **Allow duplicate notes** in settings if you want Anki to reject duplicates.
 - Images, audio, PDFs, and other media are not uploaded in this MVP. Embedded media may appear as broken links in Anki; media support is a later slice.
 
@@ -134,6 +135,7 @@ The ribbon icon also runs **Sync vault**.
 - Concurrency (1–8).
 - Recreate notes deleted in Anki.
 - Debug logging.
+- Reset card index (destructive; keeps settings).
 
 ## API v1
 

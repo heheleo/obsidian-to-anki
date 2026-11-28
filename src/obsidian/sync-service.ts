@@ -18,10 +18,10 @@ import { createSourceProvider, type SourceProvider } from '../obsidian/source';
 import type { PluginSettings } from '../settings';
 import { createSyncAnki } from '../sync/anki-adapter';
 import { executePlan, type SyncResult } from '../sync/engine';
-import { findMovedCardId, matchFile, matchVault } from '../sync/matcher';
+import { matchVault } from '../sync/matcher';
 import { planSync } from '../sync/plan';
 import { retryableFilePaths } from '../sync/retry';
-import { planMissingCardIds } from '../sync/uuid-insert';
+import { clearCardIndex } from '../sync/state';
 import { resolveCard } from '../sync/resolution';
 import type { ResolvedCard } from '../sync/resolution';
 import type {
@@ -199,40 +199,18 @@ export class SyncService {
 		return parseNoteFile(text, this.parseContextFor(file.path));
 	}
 
-	private async migrateMissingIds(
+	private async ensureMissingIds(
 		file: TFile,
 		parsed: ParsedFile,
 	): Promise<{ parsed: ParsedFile; added: number }> {
 		if (!parsed.fullyValid) return { parsed, added: 0 };
-		if (!parsed.cards.some((card) => card.sourceId === null)) {
-			return { parsed, added: 0 };
-		}
+		const missing = parsed.cards.filter((card) => card.sourceId === null);
+		if (missing.length === 0) return { parsed, added: 0 };
 
-		const legacy = matchFile({
-			file: file.path,
-			cards: parsed.cards,
-			previous: this.state().files[file.path],
-			cardsById: this.state().cards,
-			fullyValid: true,
-			generateId: () => crypto.randomUUID(),
-		});
-		const currentPaths = new Set(
-			this.host.app.vault.getMarkdownFiles().map((entry) => entry.path),
-		);
-		const overrides = new Map<ParsedCard, string>();
-		for (const card of parsed.cards) {
-			if (card.sourceId !== null) continue;
-			const moved = findMovedCardId(card, this.state(), currentPaths);
-			if (moved) overrides.set(card, moved);
-		}
-		const insertions = planMissingCardIds(
-			parsed.cards,
-			legacy.assignments,
-			legacy.newCards,
-			overrides,
-		);
-		if (insertions.length === 0) return { parsed, added: 0 };
-
+		const insertions = missing.map((card) => ({
+			afterLine: card.lineEnd,
+			id: crypto.randomUUID(),
+		}));
 		await writeCardIds(this.host.app, file, insertions);
 		return {
 			parsed: await this.parsePath(file, true),
@@ -279,7 +257,6 @@ export class SyncService {
 			lineStart,
 			cards: parsed.cards,
 			state: this.state(),
-			generateId: () => crypto.randomUUID(),
 		});
 	}
 
@@ -362,7 +339,7 @@ export class SyncService {
 				let migrated = parsed;
 				if (parsed.fullyValid && parsed.cards.some((card) => card.sourceId === null)) {
 					try {
-						const result = await this.migrateMissingIds(file, parsed);
+						const result = await this.ensureMissingIds(file, parsed);
 						migrated = result.parsed;
 						parseIssues.push(...migrated.issues);
 					} catch (error) {
@@ -385,7 +362,6 @@ export class SyncService {
 				files: changed,
 				state: this.state(),
 				currentPaths,
-				generateId: () => crypto.randomUUID(),
 			});
 
 			const partialPaths = new Set(
@@ -496,7 +472,7 @@ export class SyncService {
 					continue;
 				}
 				try {
-					const result = await this.migrateMissingIds(file, parsed);
+					const result = await this.ensureMissingIds(file, parsed);
 					added += result.added;
 				} catch (error) {
 					failures.push(`${file.path}: ${messageOf(error)}`);
@@ -507,6 +483,13 @@ export class SyncService {
 		} finally {
 			this.syncing = false;
 		}
+	}
+
+	async resetCardIndex(): Promise<void> {
+		if (this.syncing) throw new Error('A sync is already running');
+		clearCardIndex(this.state());
+		await this.host.savePluginData();
+		this.emit();
 	}
 
 	async testConnection(): Promise<string> {

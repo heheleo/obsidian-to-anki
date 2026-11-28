@@ -7,6 +7,7 @@ import {
 import type ObsidianToAnkiPlugin from '../main';
 import { DEFAULT_SETTINGS, parseTagInput } from '../settings';
 import { messageOf } from '../utils/errors';
+import { ResetCardIndexModal } from './reset-modal';
 
 function optionsFor(values: string[], fallback: string): Record<string, string> {
 	const unique = new Set(values.filter((value) => value.length > 0));
@@ -224,6 +225,22 @@ export class SettingsTab extends PluginSettingTab {
 						name: 'Debug logging',
 						desc: 'Keep request envelopes in the developer console when debugging.',
 						control: { type: 'toggle', key: 'debugLogging' },
+					},
+					{
+						name: 'Reset card index',
+						desc: 'Forget every UUID-to-Anki-note mapping. Settings are kept; the next sync creates new notes.',
+						render: (setting) => {
+							setting.addButton((button) =>
+								button
+									.setButtonText('Reset card index')
+									.setDestructive()
+									.onClick(() => {
+										new ResetCardIndexModal(this.app, () =>
+											this.plugin.service.resetCardIndex(),
+										).open();
+									}),
+							);
+						},
 					},
 				],
 			},

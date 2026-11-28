@@ -43,9 +43,11 @@ parse
   ├─ read the UUID comment
   └─ hash the compiled fields
   ▼
+ensure IDs
+  └─ write a fresh UUID for any block that has none
+  ▼
 match against plugin state
-  ├─ block has a UUID: look up its entry
-  ├─ block has no UUID: match by hash, then write a UUID
+  ├─ look up the UUID entry
   └─ detect duplicate IDs, moves, and orphans
   ▼
 plan
@@ -231,9 +233,7 @@ Plugin state lives in:
   "files": {
     "Notes/Japanese.md": {
       "mtime": 1764000000000,
-      "size": 512,
-      "order": ["550e8400-e29b-41d4-a716-446655440000"],
-      "hashes": ["9f2c8d..."]
+      "size": 512
     }
   },
   "cards": {
@@ -263,12 +263,12 @@ Plugin state lives in:
 
 Notes on the fields:
 
-- `files[path].order` and `hashes` are used by the legacy matcher. They are transitional.
+- `files[path]` stores only the last sync time and size used for incremental skipping.
 - `configRevision` changes when defaults change, which forces a reparse.
 - `noteTypes` and `decks` cache Anki metadata. `metadataUpdatedAt` controls when the cache is refreshed.
 - `cards[uuid]` is the record for that block.
 - `hash` describes what is in the note now. `syncedHash` is what was last sent. When they differ, the card is modified, even though there is no stored `modified` status.
-- `status` and `error` feed the widget and the report. `preview` is used by the legacy matcher and for diagnostics.
+- `status` and `error` feed the widget and the report. `preview` is used by the orphan-cleanup display.
 
 ### A block that already has a UUID
 
@@ -280,27 +280,19 @@ Notes on the fields:
 ### A new block
 
 1. The parser finds no UUID comment.
-2. The legacy matcher checks whether the block already has an entry, which can happen for a block written before migration.
-3. If nothing matches, the plugin generates a UUID.
-4. The writer inserts the comment after the closing fence.
-5. The file is parsed again so the new comment and line numbers are known.
-6. The matcher sees a `sourceId` with no entry and assigns that UUID to a new card.
-7. The planner creates the Anki note and stores its `noteId` under that UUID.
+2. The plugin generates a fresh UUID.
+3. The writer inserts the comment after the closing fence.
+4. The file is parsed again so the new comment and line numbers are known.
+5. The matcher sees a `sourceId` with no entry and assigns that UUID to a new card.
+6. The planner creates the Anki note and stores its `noteId` under that UUID.
 
-### Migrating old blocks
+There is no lookup of old cards here. A block written before UUIDs existed, or a block whose comment was deleted, creates a new Anki note.
 
-Notes written before UUID comments are migrated on the next sync:
+### Old blocks and Reset card index
 
-1. Parse the file.
-2. Run the legacy hash matcher against the previous file entry.
-3. For a matched card, reuse the existing `CardEntry.id`. Generating a new UUID here would orphan the existing Anki note.
-4. For an unmatched card, generate a new UUID.
-5. If the old file path is gone because the note was moved outside Obsidian, reuse the card ID from the missing file when the hash matches exactly. If the content also changed, the ID cannot be recovered automatically.
-6. Write all missing comments.
-7. Parse the file again.
-8. Continue with the normal UUID path.
+Old notes are not migrated. A block without a UUID gets a fresh ID and a new note.
 
-**Embed card identifiers** does the parse, match, write, and reparse steps without planning or syncing to Anki, so you can prepare a vault before a sync. It needs the note-type cache from an earlier connection, skips files with validation errors, and reports files it could not migrate.
+To start over deliberately, use **Reset card index** in settings. It clears `cards` and `files` from state, keeps settings and cached note types/decks, and leaves Anki untouched. The next sync creates new notes for blocks whose cards still exist in Anki; clean those up separately. **Embed card identifiers** only writes missing comments; it does not restore old mappings.
 
 ### Duplicate UUIDs
 
@@ -317,7 +309,7 @@ A UUID must identify exactly one block.
 - A UUID that still appears in another live file is a conflict, not a move.
 - A deleted block leaves its card without a parsed block, so the card becomes an orphan.
 - Deleting a file orphans its cards unless the UUIDs were moved first.
-- The old cross-file hash transfer is only a migration fallback for blocks without IDs. Once a block has an ID, moves are explicit.
+- Moves are explicit: the UUID appears in the new file and the state entry's `file` is updated.
 
 ### The inline widget
 
@@ -409,7 +401,7 @@ The parser keeps the source fields as Markdown and compiled cloze. Before writin
 
 After execution:
 
-- File entries (`mtime`, `size`, `order`, `hashes`) are updated only after the plan has executed.
+- File entries (`mtime`, `size`) are updated only after the plan has executed.
 - Missing UUID comments were already written and the file reparsed before planning.
 - Files that no longer exist are removed from state.
 - `configRevision` is synchronized.
@@ -430,7 +422,7 @@ If execution fails before this point, the file index is not advanced, so the nex
 
 ### Add a new Basic card
 
-1. No UUID comment is found, and the legacy matcher has nothing to match.
+1. No UUID comment is found.
 2. The plugin generates `U1` and writes `<!-- anki-card: U1 -->`.
 3. The file is reparsed with `sourceId = U1`.
 4. The planner says create, and the executor calls `notes.createMany`.
@@ -450,7 +442,7 @@ Each block carries its own UUID, so file order does not affect identity. No Anki
 
 ### Rename or move the file
 
-The Obsidian `rename` event updates state paths. If that event is missed, the next scan finds `U1` in the new file and updates its state entry. If the block has no UUID yet, migration looks for an exact-hash card in a missing state file and reuses that ID. If the content changed at the same time, a new ID may be generated and you may need to repair the link by hand.
+The Obsidian `rename` event updates state paths. If that event is missed, the next scan finds `U1` in the new file and updates its state entry. If the block has no UUID yet, it gets a fresh ID and a new note; old mappings are not reused.
 
 ### Delete a block
 
@@ -494,7 +486,7 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | --- | --- |
 | `src/sync/hash.ts` | Canonical card hash and per-field hashes. |
 | `src/sync/state.ts` | Creates empty state and repairs a corrupt `data.json`. |
-| `src/sync/matcher.ts` | UUID lookup, duplicate conflicts, moves and orphans, legacy hash fallback. |
+| `src/sync/matcher.ts` | UUID lookup, duplicate conflicts, moves, and orphans. |
 | `src/sync/uuid-insert.ts` | Pure insertion of UUID comments after closing fences. |
 | `src/sync/resolution.ts` | Finds the card at a line for the widget. |
 | `src/sync/diff.ts` | Field and tag diffing against the last sync. |
@@ -518,11 +510,12 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | File | Responsibility |
 | --- | --- |
 | `src/obsidian/source.ts` | Chooses the editor buffer or disk content. |
-| `src/obsidian/sync-service.ts` | Orchestration: metadata, file selection, parse, migration, match, plan, HTML fields, execute, persist, report. |
+| `src/obsidian/sync-service.ts` | Orchestration: metadata, file selection, parse, fresh-ID assignment, match, plan, HTML fields, execute, persist, report, reset. |
 | `src/obsidian/uuid-writer.ts` | The only module that writes to the vault: inserts UUID comments. |
 | `src/obsidian/card-renderer.ts` | Renders Markdown to an element or HTML. |
 | `src/obsidian/orphan-cleanup.ts` | Lists orphaned notes, confirms deletion, deletes by note ID. |
 | `src/obsidian/report-modal.ts` | Sync report and orphan-cleanup modals. |
+| `src/obsidian/reset-modal.ts` | Confirmation for **Reset card index**. |
 | `src/obsidian/settings-tab.ts` | Declarative settings definitions and persistence. |
 | `src/obsidian/commands.ts` | Commands and ribbon icon. |
 
@@ -546,7 +539,7 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 
 ### Tests
 
-Tests mirror the modules. `tests/parser/` covers UUID comments, cloze, and note parsing. The top-level tests cover hashing, state, settings, source selection, matching, resolution, planning, execution, UUID insertion and migration, retry selection, reporting, cloze display, the Anki client, metadata, and the read-only guard.
+Tests mirror the modules. `tests/parser/` covers UUID comments, cloze, and note parsing. The top-level tests cover hashing, state, settings, source selection, matching, resolution, planning, execution, UUID insertion, retry selection, reporting, cloze display, the Anki client, metadata, coverage, and the read-only guard.
 
 Run them with `bun run test`.
 
@@ -599,8 +592,8 @@ noteId exists and current hash ≠ synced hash → modified
 3. Run **Test Anki connection**. It should report AnkiConnect v1.
 4. Open the sync report. Errors and needs-review cards are listed there.
 5. Turn on **Debug logging** to log requests and transport errors with `[obsidian-to-anki]`.
-6. Inspect `data.json`: `files[path].order` and `hashes`, plus `cards[id].model`, `noteId`, and `status`.
-7. Do not delete `data.json` to "start clean" unless you are willing to recreate or repair notes.
+6. Inspect `data.json`: `files[path].mtime/size`, plus `cards[id].model`, `noteId`, and `status`.
+7. Use **Reset card index** rather than deleting `data.json`; it keeps settings but still means new Anki notes.
 8. Use a scratch vault and deck for experiments.
 
 ## Limits
@@ -613,18 +606,13 @@ noteId exists and current hash ≠ synced hash → modified
 - State is local. Losing `data.json` can cause duplicates.
 - UUIDs are stored in the note, not in Anki, so state loss can still break the link.
 - External formatters or manual editing can remove a UUID comment. The next sync writes it again.
-- After migration, report rows use the UUID from the comment, so you can search for it in your notes.
+- Report rows use the UUID from the comment, so you can search for it in your notes.
 - The plugin writes only UUID comments, never card content, decks, or models.
 
-## Transitional code
+## Reset and old notes
 
-The UUID path and the old hash matcher both exist while notes are being migrated. Until every block has a UUID:
+There is no legacy hash matcher. A block without a UUID gets a fresh one and a new Anki note; an old mapping is never reused.
 
-- `matcher.ts` keeps exact-hash pairing, cross-file transfer, and similarity scoring for blocks without IDs.
-- `FileEntry.order` and `FileEntry.hashes` support that matcher.
-- `CardEntry.preview` feeds the legacy matcher and diagnostics.
-- `resolution.ts` re-runs matching to find a card by line.
+**Reset card index** in settings clears the cards and files index with a confirmation dialog. Settings, cached note types, and decks stay. Existing Anki notes are not deleted, so resetting and resyncing duplicates them until you clean up Anki manually.
 
-Once migration is done, the fallback can go. Remove legacy pairing, make `sourceId` required in the parser, drop `order`, `hashes`, and `preview`, and reduce the matcher to ID reconciliation. Without the fallback, a block can no longer be matched to the wrong note. Do not remove it before every vault you care about has been migrated.
-
-See [the implementation plan](superpowers/plans/2026-11-28-embedded-card-uuids.md) for the task list.
+See [the simplification plan](superpowers/plans/2026-11-28-post-uuid-simplification.md) and [design](superpowers/specs/2026-11-28-post-uuid-simplification-design.md).

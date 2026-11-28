@@ -1,12 +1,10 @@
 import type { ParsedCard, PersistedState } from '../types';
-import { matchFile } from './matcher';
 
 export interface ResolveInput {
 	file: string;
 	lineStart: number;
 	cards: ParsedCard[];
 	state: PersistedState;
-	generateId(): string;
 }
 
 export interface ResolvedCard {
@@ -15,28 +13,12 @@ export interface ResolvedCard {
 }
 
 export function resolveCard(input: ResolveInput): ResolvedCard {
-	const result = matchFile({
-		file: input.file,
-		cards: input.cards,
-		previous: input.state.files[input.file],
-		cardsById: input.state.cards,
-		fullyValid: true,
-		generateId: () => input.generateId(),
-	});
-
-	const assignment = result.assignments.find(
-		(candidate) => candidate.card.lineStart === input.lineStart,
+	const card = input.cards.find(
+		(candidate) => candidate.lineStart === input.lineStart,
 	);
-	if (assignment) {
-		return { card: assignment.card, cardId: assignment.cardId };
+	if (!card) return { card: null, cardId: null };
+	if (card.sourceId && input.state.cards[card.sourceId]) {
+		return { card, cardId: card.sourceId };
 	}
-
-	const newCard = result.newCards.find(
-		(candidate) => candidate.card.lineStart === input.lineStart,
-	);
-	if (newCard) {
-		return { card: newCard.card, cardId: newCard.cardId };
-	}
-
-	return { card: null, cardId: null };
+	return { card, cardId: null };
 }

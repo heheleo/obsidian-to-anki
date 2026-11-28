@@ -37,8 +37,6 @@ export interface FileEntry {
 	path: string;
 	mtime: number;
 	size: number;
-	order: string[];
-	hashes: string[];
 }
 
 export interface CardEntry {

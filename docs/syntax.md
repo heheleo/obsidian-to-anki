@@ -75,7 +75,7 @@ Back: cat
 - The comment is hidden in Reading view; it is visible in source mode.
 - Do not copy the comment with the block. Two blocks with the same UUID are rejected as a conflict.
 - If you delete the comment, the next sync usually re-embeds the existing UUID. If the card was also heavily edited or its model changed, matching may not be confident; run **Embed card identifiers** first when repairing many files.
-- Existing notes are migrated automatically. The plugin reuses the UUID already stored in `data.json`, so the Anki note link is preserved.
+- Existing notes are not migrated. A block without a comment gets a fresh UUID and a new Anki note. **Reset card index** clears the local mapping deliberately.
 - **Embed card identifiers** requires the note-type cache from one prior Anki connection.
 
 ## Metadata keys
@@ -103,6 +103,6 @@ A validation error in any block suppresses orphan detection for that file, so a 
 
 ## Sync identity
 
-You do not need to create IDs. The plugin keeps an internal mapping between blocks and Anki notes, using content hashes and sequence matching across edits, insertions, reorders, and file moves.
+You do not need to create IDs. The plugin stores a UUID in the hidden comment and keeps the UUID-to-Anki-note mapping in `data.json`. There is no hash or sequence matching: a block with a UUID updates the same note; a block without one gets a fresh UUID and a new note.
 
-If plugin state is lost, the mapping cannot always be rebuilt because Anki notes carry no plugin-authored ID. This can produce duplicate notes; the mapping is stored in the plugin's `data.json`.
+If the comment is removed, the block is treated as new and its old note is left behind. Use **Reset card index** in settings to forget every mapping deliberately; this keeps settings and cached metadata but makes the next sync create new notes.

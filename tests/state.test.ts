@@ -1,14 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { createEmptyState, normalizeState } from '../src/sync/state';
+import { clearCardIndex, createEmptyState, normalizeState } from '../src/sync/state';
 import { entry } from './helpers';
 
-const validFile = (path = 'A.md') => ({
-	path,
-	mtime: 1,
-	size: 2,
-	order: ['a'],
-	hashes: ['h-a'],
-});
+const validFile = (path = 'A.md') => ({ path, mtime: 1, size: 2 });
 
 const noteType = {
 	id: '1',
@@ -80,11 +74,8 @@ describe('normalizeState', () => {
 			files: {
 				ok: validFile('ok'),
 				notRecord: null,
-				noOrder: { mtime: 1, size: 1, hashes: [] },
-				noHashes: { mtime: 1, size: 1, order: [] },
 				badMtime: { ...validFile(), mtime: '1' },
 				badSize: { ...validFile(), size: null },
-				badOrderItem: { ...validFile(), order: [1] },
 			},
 		});
 
@@ -156,4 +147,20 @@ describe('normalizeState', () => {
 		}
 		expect(stateWith({ metadataUpdatedAt: 'now' }).metadataUpdatedAt).toBeNull();
 	});
+});
+
+
+test('clears cards and files while preserving cached metadata', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a') };
+	state.files['A.md'] = { path: 'A.md', mtime: 1, size: 1 };
+	state.noteTypes = { Basic: noteType };
+	state.decks = { Default: deck };
+	state.metadataUpdatedAt = 1234;
+	clearCardIndex(state);
+	expect(state.cards).toEqual({});
+	expect(state.files).toEqual({});
+	expect(state.noteTypes).toEqual({ Basic: noteType });
+	expect(state.decks).toEqual({ Default: deck });
+	expect(state.metadataUpdatedAt).toBe(1234);
 });

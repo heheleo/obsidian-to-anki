@@ -1,6 +1,4 @@
-import type { ParsedCard } from '../types';
-import type { Assignment, NewAssignment } from './matcher';
-import { formatCardIdComment, isCardId, parseCardIdLine } from '../parser/card-id';
+import { formatCardIdComment, parseCardIdLine } from '../parser/card-id';
 
 export interface CardIdInsertion {
 	/** 1-based line number of the closing fence. */
@@ -60,32 +58,3 @@ export function insertCardIdComments(
 }
 
 
-export function planMissingCardIds(
-	cards: ParsedCard[],
-	assignments: Assignment[],
-	newCards: NewAssignment[],
-	overrides: ReadonlyMap<ParsedCard, string> = new Map(),
-): CardIdInsertion[] {
-	const assigned = new Map<ParsedCard, string>();
-	for (const assignment of assignments) {
-		assigned.set(assignment.card, assignment.cardId);
-	}
-	for (const next of newCards) assigned.set(next.card, next.cardId);
-
-	const insertions: CardIdInsertion[] = [];
-	const seen = new Set<string>();
-	for (const card of cards) {
-		if (card.sourceId !== null) continue;
-		const id = (overrides.get(card) ?? assigned.get(card))?.trim();
-		if (!id) continue;
-		if (!isCardId(id)) {
-			throw new Error(`Invalid anki-card ID "${id}"`);
-		}
-		if (seen.has(id)) {
-			throw new Error(`Duplicate anki-card ID "${id}"`);
-		}
-		seen.add(id);
-		insertions.push({ afterLine: card.lineEnd, id });
-	}
-	return insertions;
-}

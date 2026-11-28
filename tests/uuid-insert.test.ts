@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { insertCardIdComments, planMissingCardIds } from '../src/sync/uuid-insert';
-import { card } from './helpers';
+import { insertCardIdComments } from '../src/sync/uuid-insert';
 
 const a = '550e8400-e29b-41d4-a716-446655440000';
 const b = '550e8400-e29b-41d4-a716-446655440001';
@@ -41,12 +40,10 @@ test('reuses the closing fence indentation when appending after the final line',
 	);
 });
 
-
 test('does not duplicate a comment separated by blank lines', () => {
 	const text = `\`\`\`\n\n<!-- anki-card: ${a} -->\n`;
 	expect(insertCardIdComments(text, [{ afterLine: 1, id: a }])).toBe(text);
 });
-
 
 test('refuses to insert after a line that is not a closing fence', () => {
 	expect(() =>
@@ -69,56 +66,3 @@ test('rejects an insertion line past the end of the file', () => {
 	).toThrow('past the file');
 });
 
-test('plans an insertion for every card without an embedded ID', () => {
-	const first = card('A', 'h-a', { lineEnd: 4 });
-	const second = card('B', 'h-b', { lineEnd: 9 });
-	const embedded = card('C', 'h-c', { sourceId: b, lineEnd: 14 });
-	const overridden = card('D', 'h-d', { lineEnd: 19 });
-
-	const insertions = planMissingCardIds(
-		[first, second, embedded, overridden],
-		[
-			{ card: first, cardId: a },
-			{ card: second, cardId: b },
-			{ card: overridden, cardId: b },
-		],
-		[],
-		new Map([[overridden, c]]),
-	);
-
-	expect(insertions).toEqual([
-		{ afterLine: 4, id: a },
-		{ afterLine: 9, id: b },
-		{ afterLine: 19, id: c },
-	]);
-});
-
-test('skips cards with neither an assignment nor an override', () => {
-	const only = card('A');
-	expect(planMissingCardIds([only], [], [])).toEqual([]);
-	expect(
-		planMissingCardIds([only], [{ card: only, cardId: '  ' }], []),
-	).toEqual([]);
-});
-
-test('rejects an invalid generated ID', () => {
-	const only = card('A');
-	expect(() =>
-		planMissingCardIds([only], [{ card: only, cardId: 'nope' }], []),
-	).toThrow('Invalid anki-card ID');
-});
-
-test('rejects duplicate IDs', () => {
-	const first = card('A');
-	const second = card('B');
-	expect(() =>
-		planMissingCardIds(
-			[first, second],
-			[
-				{ card: first, cardId: a },
-				{ card: second, cardId: a },
-			],
-			[],
-		),
-	).toThrow('Duplicate anki-card ID');
-});

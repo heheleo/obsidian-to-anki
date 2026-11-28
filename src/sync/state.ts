@@ -44,19 +44,10 @@ function stringRecord(value: unknown): Record<string, string> | null {
 
 function normalizeFile(value: unknown, path: string): FileEntry | null {
 	if (!isRecord(value)) return null;
-	const order = stringArray(value.order);
-	const hashes = stringArray(value.hashes);
-	if (!order || !hashes) return null;
 	if (typeof value.mtime !== 'number' || typeof value.size !== 'number') {
 		return null;
 	}
-	return {
-		path,
-		mtime: value.mtime,
-		size: value.size,
-		order,
-		hashes,
-	};
+	return { path, mtime: value.mtime, size: value.size };
 }
 
 function normalizeCard(value: unknown): CardEntry | null {
@@ -190,4 +181,10 @@ export function normalizeState(raw: unknown): PersistedState {
 	}
 
 	return state;
+}
+
+
+export function clearCardIndex(state: PersistedState): void {
+	state.cards = {};
+	state.files = {};
 }
