@@ -9,6 +9,7 @@
 		message?: string;
 		canSync: boolean;
 		onSync: () => void;
+		onEdit: () => void;
 		onOpenAnki: () => void;
 		renderMarkdown: (element: HTMLElement, markdown: string) => Promise<void>;
 	}
@@ -19,6 +20,7 @@
 		message = '',
 		canSync,
 		onSync,
+		onEdit,
 		onOpenAnki,
 		renderMarkdown,
 	}: Props = $props();
@@ -93,6 +95,7 @@
 		<button type="button" onclick={() => (revealed = !revealed)}>
 			{revealed ? 'Hide answer' : 'Show answer'}
 		</button>
+		<button type="button" onclick={onEdit} disabled={!canSync}>Edit</button>
 		<button type="button" onclick={onSync} disabled={!canSync}>Sync note</button>
 		<button type="button" onclick={onOpenAnki} disabled={!canSync}>Open in Anki</button>
 	</footer>

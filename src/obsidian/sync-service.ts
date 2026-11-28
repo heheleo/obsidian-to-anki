@@ -30,8 +30,11 @@ import type {
 	ParsedCard,
 	PersistedState,
 } from '../types';
+import { updateBlockFields } from '../parser/block-edit';
 import { messageOf } from '../utils/errors';
 import { CardRenderer } from './card-renderer';
+import { CardEditorModal } from './card-editor-modal';
+import { writeBlockBody } from './block-writer';
 import { openOrphanCleanup } from './orphan-cleanup';
 import { planMissingCardIds } from '../sync/uuid-insert';
 import { writeCardIds } from './uuid-writer';
@@ -276,6 +279,34 @@ export class SyncService {
 		if (!this.hasMetadata()) return 'unvalidated';
 		const resolved = await this.resolveAt(path, lineStart);
 		return this.statusOf(resolved.cardId);
+	}
+
+	async openCardEditor(path: string, lineStart: number): Promise<void> {
+		const file = this.host.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) throw new Error(`File not found: ${path}`);
+		const parsed = await this.parsePath(file);
+		const card = parsed.cards.find(
+			(candidate) => candidate.lineStart === lineStart,
+		);
+		if (!card) throw new Error('Card not found at this position');
+		new CardEditorModal(this.host.app, {
+			fieldNames: card.fieldNames,
+			values: card.sourceFields,
+			preview: (element, markdown) =>
+				this.renderMarkdown(element, markdown, path),
+			save: async (values) => {
+				const body = updateBlockFields(card.sourceBody, values);
+				await writeBlockBody(
+					this.host.app,
+					file,
+					card.lineStart,
+					card.lineEnd,
+					body,
+					card.sourceBody,
+				);
+				this.emit();
+			},
+		}).open();
 	}
 
 	async syncVault(): Promise<SyncResult> {

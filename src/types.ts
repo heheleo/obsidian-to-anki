@@ -79,6 +79,8 @@ export interface CardDraft {
 	kind: NoteTypeKind;
 	fieldNames: string[];
 	fields: Record<string, string>;
+	sourceFields: Record<string, string>;
+	sourceBody: string;
 	preview: string;
 }
 

@@ -11,6 +11,7 @@ export interface CardProcessorDeps {
 	parseContextFor(path: string): ParseContext;
 	cardStateAt(path: string, lineStart: number): Promise<CardState>;
 	syncCard(path: string): Promise<void>;
+	editCard(path: string, lineStart: number): Promise<void>;
 	openInAnki(cardId: string): Promise<void>;
 	statusFor(path: string, lineStart: number): Promise<CardStatus | 'unvalidated'>;
 	renderMarkdown(
@@ -93,6 +94,15 @@ export function registerCardProcessor(
 						new Notice(
 							`Sync failed: ${messageOf(error)}`,
 						);
+					});
+				},
+				onEdit: () => {
+					if (lineStart === null) {
+						new Notice('Block position unavailable; use source mode.');
+						return;
+					}
+					void deps.editCard(file, lineStart).catch((error: unknown) => {
+						new Notice(`Could not edit card: ${messageOf(error)}`);
 					});
 				},
 				onOpenAnki: () => {

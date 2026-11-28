@@ -10,6 +10,7 @@ export interface CardWidgetOptions {
 	message?: string;
 	canSync: boolean;
 	onSync: () => void;
+	onEdit: () => void;
 	onOpenAnki: () => void;
 	renderMarkdown: (element: HTMLElement, markdown: string) => Promise<void>;
 	refreshStatus?: () => Promise<CardStatus | 'unvalidated'>;
@@ -46,6 +47,7 @@ export class CardWidgetChild extends MarkdownRenderChild {
 				message: this.options.message,
 				canSync: this.options.canSync,
 				onSync: this.options.onSync,
+				onEdit: this.options.onEdit,
 				onOpenAnki: this.options.onOpenAnki,
 				renderMarkdown: this.options.renderMarkdown,
 			},

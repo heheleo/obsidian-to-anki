@@ -68,7 +68,10 @@ if (import.meta.main) {
 	const root = process.cwd();
 	const findings = findForbiddenVaultWrites(
 		readSourceFiles(join(root, 'src'), root),
-		new Set(['src/obsidian/uuid-writer.ts']),
+		new Set([
+			'src/obsidian/uuid-writer.ts',
+			'src/obsidian/block-writer.ts',
+		]),
 	);
 
 	if (findings.length === 0) {

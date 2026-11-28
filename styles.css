@@ -8,3 +8,40 @@
 	border-radius: 6px;
 	white-space: pre-wrap;
 }
+
+.anki-editor .anki-editor-hint {
+	color: var(--text-muted);
+	margin-top: -4px;
+}
+
+.anki-editor .anki-editor-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+
+.anki-editor .anki-editor-input {
+	width: 100%;
+	min-height: 4em;
+	resize: vertical;
+	font-family: var(--font-monospace);
+}
+
+.anki-editor .anki-editor-preview-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.anki-editor .anki-editor-preview {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	padding: 10px;
+	min-height: 5em;
+	max-height: 24em;
+	overflow: auto;
+}
+
+.anki-editor .anki-editor-error {
+	color: var(--text-error);
+}

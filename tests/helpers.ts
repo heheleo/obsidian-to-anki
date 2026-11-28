@@ -16,6 +16,8 @@ export function card(
 		kind: 'normal',
 		fieldNames: ['Front', 'Back'],
 		fields: { Front: front, Back: 'back' },
+		sourceFields: { Front: front, Back: 'back' },
+		sourceBody: `Front: ${front}\nBack: back`,
 		preview: front,
 		hash,
 		fieldHashes: { Front: `f-${front}`, Back: 'f-back' },

@@ -31,6 +31,8 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 			syncCard: async (path) => {
 				await this.service.syncFile(path);
 			},
+			editCard: (path, lineStart) =>
+				this.service.openCardEditor(path, lineStart),
 			openInAnki: (cardId) => this.service.openInAnki(cardId),
 			statusFor: (path, lineStart) => this.service.statusFor(path, lineStart),
 			renderMarkdown: (element, markdown, sourcePath) =>

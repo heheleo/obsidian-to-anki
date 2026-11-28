@@ -6,7 +6,7 @@
 - Purpose: render `anki` fenced blocks as inline Svelte cards and push them one-way to Anki through AnkiConnect API v1.
 - Entry point: `src/main.ts` compiled to `main.js` and loaded by Obsidian.
 - Required release artifacts: `main.js`, `manifest.json`, and optional `styles.css`.
-- Sync is explicit and one-way. The plugin must never modify card content, decks, or models. Its only vault write is the hidden card-ID comment in `src/obsidian/uuid-writer.ts`; `bun run check:read-only` enforces that allowlist.
+- Sync is explicit and one-way. The plugin must not modify decks, models, or frontmatter. Its vault writes are the hidden card-ID comment in `src/obsidian/uuid-writer.ts` and explicit card-body edits in `src/obsidian/block-writer.ts`; `bun run check:read-only` enforces that allowlist.
 - Key modules: `src/parser/` (syntax and cloze compiler), `src/sync/` (identity, matching, planning, execution), `src/anki/` (API v1 client and metadata), `src/obsidian/` (Obsidian adapters), `src/ui/` (Svelte widget).
 
 ## Environment & tooling

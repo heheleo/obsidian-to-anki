@@ -112,12 +112,14 @@ Full examples are in [docs/syntax.md](docs/syntax.md).
 - **Clean up orphaned Anki notes** — explicitly delete notes whose blocks are gone.
 - **Show last sync report** — reopen the last result.
 
+Each card also has an **Edit** button. It opens a field editor with a live Obsidian Markdown/LaTeX preview; saving rewrites that block only, and you still sync explicitly.
+
 The ribbon icon also runs **Sync vault**.
 
 ## Sync behaviour
 
 - Sync is always explicit. There is no auto-sync or debounced save sync.
-- The plugin writes only one hidden `<!-- anki-card: ... -->` UUID comment after a block when it is missing. It never edits card fields, decks, models, or other note content.
+- The plugin writes only the hidden UUID comment and, when you use **Edit**, the edited card block body. It never touches decks, models, frontmatter, or other note content.
 - It reads the active editor buffer (including unsaved changes) or the file on disk.
 - Anki-side edits are ignored. Changing a card in Obsidian updates the same Anki note.
 - Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
@@ -157,7 +159,7 @@ bun run check:read-only
 
 `test:coverage` enforces the thresholds in `bunfig.toml` (99% lines and functions) and also fails when an in-scope `src/` module never appears in the report, so a new file cannot escape the gate by not being imported by a test. Modules that need a live Obsidian app or the Svelte compiler (`src/main.ts`, `src/obsidian/**`, and the widget bindings) are excluded from the coverage denominator; `svelte-check`, the production build, and the scratch-vault smoke test cover them.
 
-`check:read-only` fails if source code calls a vault-mutating Obsidian API outside the single allowlisted UUID writer (`src/obsidian/uuid-writer.ts`).
+`check:read-only` fails if source code calls a vault-mutating Obsidian API outside the two allowlisted writers (`uuid-writer.ts` and `block-writer.ts`).
 
 ## How sync works
 

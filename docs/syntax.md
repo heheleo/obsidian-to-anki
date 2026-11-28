@@ -104,6 +104,8 @@ A validation error in any block suppresses orphan detection for that file, so a 
 
 ## Sync identity
 
-You do not need to create IDs. The plugin stores a UUID in the hidden comment and keeps the UUID-to-Anki-note mapping in `data.json`. There is no hash or sequence matching: a block with a UUID updates the same note; a block without one gets a fresh UUID and a new note.
+You do not need to create IDs. The plugin stores a UUID in the hidden comment and keeps the UUID-to-Anki-note mapping in `data.json`.
+
+Use **Edit** on a card to change its fields in a modal with a live Markdown/LaTeX preview. The editor shows source values, so cloze content uses `{...}` shorthand. Saving rewrites only that block body; sync separately. There is no hash or sequence matching: a block with a UUID updates the same note; a block without one gets a fresh UUID and a new note.
 
 If the comment is removed, the block is treated as new and its old note is left behind. Use **Reset card index** in settings to forget every mapping deliberately; this keeps settings and cached metadata but makes the next sync create new notes.

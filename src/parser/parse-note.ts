@@ -302,6 +302,7 @@ export async function parseNoteFile(
 		for (const field of values.model.fields) {
 			fields[field] = values.rawFields[field] ?? '';
 		}
+		const sourceFields = { ...fields };
 
 		if (values.model.kind === 'cloze') {
 			const clozeField = resolveClozeField(values.model);
@@ -346,6 +347,8 @@ export async function parseNoteFile(
 			kind: values.model.kind,
 			fieldNames: [...values.model.fields],
 			fields,
+			sourceFields,
+			sourceBody: fence.body,
 			preview: previewOf(fields, values.model.fields),
 		};
 		const hashes = await hashCard(draft);

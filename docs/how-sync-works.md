@@ -12,7 +12,7 @@ Back: cat
 <!-- anki-card: 550e8400-e29b-41d4-a716-446655440000 -->
 ````
 
-That comment is the only thing the plugin writes to your vault. The UUID is also the key to a record in the plugin's state file. That record tells the plugin which Anki note belongs to the block, so a later sync updates that note instead of creating a new one.
+That comment is normally the only thing the plugin writes to your vault. **Edit** can also rewrite a card's block body. The UUID is the key to a record in the plugin's state file. That record tells the plugin which Anki note belongs to the block, so a later sync updates that note instead of creating a new one.
 
 ## Where the data lives
 
@@ -212,7 +212,7 @@ Back: cat
 - Obsidian hides the comment in Reading view and rendered Live Preview. It is visible in source mode.
 - A malformed UUID, or the same UUID twice in one file, is a parse error and stops that file.
 - The parser records `sourceId` on the card and `lineEnd` for the closing fence. The writer needs `lineEnd` to insert a comment without re-parsing.
-- The plugin writes only this comment. It never edits fields, decks, models, or other note content.
+- The plugin writes this comment automatically. The **Edit** modal can also rewrite the block body. It never edits decks, models, frontmatter, or unrelated note content.
 - A block that already has a comment is left alone, so running the writer twice changes nothing.
 
 ## Identity
@@ -487,6 +487,7 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | --- | --- |
 | `src/parser/parse-note.ts` | Frontmatter, fences, UUID comments, YAML, model/deck/tag resolution, validation, cloze compilation, hashing. |
 | `src/parser/card-id.ts` | UUID syntax and the `<!-- anki-card: ... -->` comment. |
+| `src/parser/block-edit.ts` | Updates field values in a YAML block body and replaces a validated block body. |
 | `src/parser/cloze.ts` | Single-brace cloze compiler: groups, hints, escapes, math and code protection. |
 | `src/parser/math.ts` | Extracts `$`/`$$` math from note fields and converts it to Anki's `\(...\)`/`\[...\]` syntax. |
 | `src/parser/validate.ts` | Note-type metadata, tag normalization, scalar conversion, cloze field lookup. |
@@ -522,8 +523,10 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | --- | --- |
 | `src/obsidian/source.ts` | Chooses the editor buffer or disk content. |
 | `src/obsidian/sync-service.ts` | Orchestration: metadata, file selection, parse, fresh-ID assignment, match, plan, HTML fields, execute, persist, report, reset. |
-| `src/obsidian/uuid-writer.ts` | The only module that writes to the vault: inserts UUID comments. |
+| `src/obsidian/uuid-writer.ts` | Inserts UUID comments. |
 | `src/obsidian/card-renderer.ts` | Renders Markdown to an element or HTML. |
+| `src/obsidian/card-editor-modal.ts` | Field editor with a live Markdown/LaTeX preview. |
+| `src/obsidian/block-writer.ts` | Writes a validated card block body through the open editor or `vault.process`. |
 | `src/obsidian/orphan-cleanup.ts` | Lists orphaned notes, confirms deletion, deletes by note ID. |
 | `src/obsidian/report-modal.ts` | Sync report and orphan-cleanup modals. |
 | `src/obsidian/reset-modal.ts` | Confirmation for **Reset card index**. |
@@ -619,7 +622,7 @@ noteId exists and current hash ≠ synced hash → modified
 - External formatters or manual editing can remove a UUID comment. The next sync writes a fresh one and creates a new Anki note; the old note is left behind.
 - Upgrading from a pre-UUID state leaves old cards orphaned on the first sync, so orphan cleanup may offer their notes for deletion.
 - Report rows use the UUID from the comment, so you can search for it in your notes.
-- The plugin writes only UUID comments, never card content, decks, or models.
+- The plugin writes UUID comments and explicit **Edit** saves only. It never changes decks, models, or frontmatter.
 
 ## Reset and old notes
 
