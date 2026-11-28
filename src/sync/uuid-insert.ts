@@ -1,0 +1,51 @@
+import { formatCardIdComment, parseCardIdLine } from '../parser/card-id';
+
+export interface CardIdInsertion {
+	/** 1-based line number of the closing fence. */
+	afterLine: number;
+	id: string;
+}
+
+function hasCardIdComment(lines: string[], afterLine: number): boolean {
+	let index = afterLine;
+	let blanks = 0;
+	while (index < lines.length && blanks <= 2) {
+		const line = lines[index] ?? '';
+		if (line.trim().length === 0) {
+			blanks += 1;
+			index += 1;
+			continue;
+		}
+		return parseCardIdLine(line) !== null;
+	}
+	return false;
+}
+
+export function insertCardIdComments(
+	text: string,
+	insertions: CardIdInsertion[],
+): string {
+	if (insertions.length === 0) return text;
+	const lines = text.split('\n');
+	const seen = new Set<string>();
+	const ordered = [...insertions].sort((a, b) => b.afterLine - a.afterLine);
+	for (const insertion of ordered) {
+		if (!Number.isInteger(insertion.afterLine) || insertion.afterLine < 1) {
+			throw new Error(`Invalid insertion line ${insertion.afterLine}`);
+		}
+		if (insertion.afterLine > lines.length) {
+			throw new Error(`Insertion line ${insertion.afterLine} is past the file`);
+		}
+		if (seen.has(insertion.id)) continue;
+		seen.add(insertion.id);
+		if (hasCardIdComment(lines, insertion.afterLine)) continue;
+		const closing = lines[insertion.afterLine - 1] ?? '';
+		const indent = /^[\t ]*/.exec(closing)?.[0] ?? '';
+		lines.splice(
+			insertion.afterLine,
+			0,
+			`${indent}${formatCardIdComment(insertion.id)}`,
+		);
+	}
+	return lines.join('\n');
+}

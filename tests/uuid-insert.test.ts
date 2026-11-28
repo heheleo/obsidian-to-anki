@@ -1,0 +1,40 @@
+import { expect, test } from 'bun:test';
+import { insertCardIdComments } from '../src/sync/uuid-insert';
+
+const a = '550e8400-e29b-41d4-a716-446655440000';
+const b = '550e8400-e29b-41d4-a716-446655440001';
+
+test('inserts after closing fences without shifting earlier insertions', () => {
+	const text = [
+		'```anki',
+		'Front: a',
+		'Back: b',
+		'```',
+		'',
+		'```anki',
+		'Front: c',
+		'Back: d',
+		'```',
+		'',
+	].join('\n');
+	const result = insertCardIdComments(text, [
+		{ afterLine: 4, id: a },
+		{ afterLine: 9, id: b },
+	]);
+	expect(result).toContain(`<!-- anki-card: ${a} -->`);
+	expect(result).toContain(`<!-- anki-card: ${b} -->`);
+	expect(result.indexOf(a)).toBeLessThan(result.indexOf(b));
+});
+
+test('does not duplicate an existing comment', () => {
+	const text = `code\n<!-- anki-card: ${a} -->\n`;
+	expect(insertCardIdComments(text, [{ afterLine: 1, id: a }])).toBe(text);
+});
+
+test('reuses the closing fence indentation and preserves no trailing newline', () => {
+	const text = ['  ```anki', '  Front: x', '  Back: y', '  ```'].join('\n');
+	const result = insertCardIdComments(text, [{ afterLine: 4, id: a }]);
+	expect(result).toBe(
+		['  ```anki', '  Front: x', '  Back: y', '  ```', `  <!-- anki-card: ${a} -->`].join('\n'),
+	);
+});
