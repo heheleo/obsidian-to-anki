@@ -147,3 +147,120 @@ test('a cross-file transfer is not also reported as orphaned', () => {
 	]);
 	expect(result.orphanedIds).toEqual([]);
 });
+
+test('uses the embedded UUID instead of hashes', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'old-hash') };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['old-hash'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('A', 'new-hash', { sourceId: id, lineStart: 1 })],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments[0]?.cardId).toBe(id);
+	expect(result.newCards).toEqual([]);
+	expect(result.orphanedIds).toEqual([]);
+});
+
+test('does not pair a Basic entry with a Cloze card', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a') };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('cloze', 'h-cloze', { kind: 'cloze', model: 'Cloze' })],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'new-id',
+	});
+	expect(result.assignments).toEqual([]);
+	expect(result.newCards[0]?.cardId).toBe('new-id');
+	expect(result.orphanedIds).toEqual(['a']);
+});
+
+test('rejects duplicate embedded IDs in one file', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	const result = matchFile({
+		file: 'A.md',
+		cards: [
+			card('A', 'h-a', { sourceId: id, lineStart: 1 }),
+			card('B', 'h-b', { sourceId: id, lineStart: 6 }),
+		],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments).toEqual([]);
+	expect(result.newCards).toEqual([]);
+	expect(result.ambiguous).toHaveLength(2);
+});
+
+test('rejects duplicate embedded IDs across live files', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	const result = matchVault({
+		files: [
+			{
+				file: 'A.md',
+				cards: [card('A', 'h-a', { file: 'A.md', sourceId: id })],
+				fullyValid: true,
+			},
+			{
+				file: 'B.md',
+				cards: [card('B', 'h-b', { file: 'B.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+		generateId: () => 'generated',
+	});
+	expect(result.files['A.md']?.assignments).toEqual([]);
+	expect(result.files['B.md']?.newCards).toEqual([]);
+	expect(result.ambiguous).toHaveLength(2);
+});
+
+test('an explicit ID moved to a new file is not orphaned', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'Old.md' }) };
+	state.files['Old.md'] = {
+		path: 'Old.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [
+			{
+				file: 'New.md',
+				cards: [card('A', 'h-a', { file: 'New.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['New.md'],
+		generateId: () => 'generated',
+	});
+	expect(result.files['New.md']?.assignments[0]?.cardId).toBe(id);
+	expect(result.orphanedIds).toEqual([]);
+});
