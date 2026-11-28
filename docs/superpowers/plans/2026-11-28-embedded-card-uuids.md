@@ -499,7 +499,7 @@ Document:
 - That the plugin writes only this comment, and why.
 - That existing IDs are reused during migration.
 - That `data.json` remains the Anki-note-ID store.
-- The new **Embed card IDs** command.
+- The new **Embed card identifiers** command.
 - The changed read-only invariant: no content/deck/model edits, only ID comments.
 - The known limitation: if state is lost, comments alone do not recover Anki note IDs; duplicates remain possible.
 
@@ -528,7 +528,7 @@ In a scratch vault:
 6. Rename the file and sync; confirm no duplicates.
 7. Add a new block, sync, and confirm it gets a UUID and an Anki note.
 8. Duplicate one comment manually and attempt a sync; confirm the file is rejected as a duplicate-ID conflict and no note is written.
-9. Run **Embed card IDs** on a note with a missing comment; confirm it adds exactly one comment.
+9. Run **Embed card identifiers** on a note with a missing comment; confirm it adds exactly one comment.
 
 - [ ] **Step 4: Commit**
 

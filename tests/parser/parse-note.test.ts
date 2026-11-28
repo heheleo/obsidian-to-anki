@@ -126,6 +126,30 @@ describe('parseNoteFile', () => {
 		).toBe(true);
 	});
 
+	test('finds an ID comment after up to two blank lines', async () => {
+		const id = '550e8400-e29b-41d4-a716-446655440000';
+		const text = [
+			'```anki',
+			'Front: 猫',
+			'Back: cat',
+			'```',
+			'',
+			'',
+			`<!-- anki-card: ${id} -->`,
+		].join('\n');
+		const result = await parseNoteFile(text, ctx);
+		expect(result.cards[0]?.sourceId).toBe(id);
+	});
+
+	test('rejects a malformed ID comment', async () => {
+		const result = await parseNoteFile(
+			'```anki\nFront: x\nBack: y\n```\n<!-- anki-card: nope -->',
+			ctx,
+		);
+		expect(result.fullyValid).toBe(false);
+		expect(result.issues[0]?.message).toBe('Invalid anki-card ID');
+	});
+
 	test('reports invalid YAML and never throws', async () => {
 		const result = await parseNoteFile('```anki\nFront: [\n```', ctx);
 		expect(result.cards).toHaveLength(0);

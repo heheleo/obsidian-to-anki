@@ -38,3 +38,9 @@ test('reuses the closing fence indentation and preserves no trailing newline', (
 		['  ```anki', '  Front: x', '  Back: y', '  ```', `  <!-- anki-card: ${a} -->`].join('\n'),
 	);
 });
+
+
+test('does not duplicate a comment separated by blank lines', () => {
+	const text = `code\n\n<!-- anki-card: ${a} -->\n`;
+	expect(insertCardIdComments(text, [{ afterLine: 1, id: a }])).toBe(text);
+});

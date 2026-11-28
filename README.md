@@ -2,7 +2,7 @@
 
 Inline flashcards in Obsidian notes, synced one-way to Anki through AnkiConnect API v1.
 
-Each fenced `anki` block renders as a card in Live Preview and Reading view. Obsidian remains the source of truth: the plugin reads notes and writes only to Anki.
+Each fenced `anki` block renders as a card in Live Preview and Reading view. Obsidian remains the source of truth: the plugin reads notes and writes to Anki, plus one hidden card-ID comment per block.
 
 ## Requirements
 
@@ -115,10 +115,12 @@ The ribbon icon also runs **Sync vault**.
 ## Sync behaviour
 
 - Sync is always explicit. There is no auto-sync or debounced save sync.
-- The plugin never writes to your vault. It reads the active editor buffer (including unsaved changes) or the file on disk.
+- The plugin writes only one hidden `<!-- anki-card: ... -->` UUID comment after a block when it is missing. It never edits card fields, decks, models, or other note content.
+- It reads the active editor buffer (including unsaved changes) or the file on disk.
 - Anki-side edits are ignored. Changing a card in Obsidian updates the same Anki note.
 - Removing a block marks its card orphaned. It never deletes the Anki note until you run **Clean up orphaned Anki notes**.
-- Card identity is maintained in plugin state using content hashes and per-file matching; you do not author IDs.
+- Card identity is the UUID embedded after the block. Existing notes are migrated automatically on sync, or ahead of time with **Embed card identifiers**.
+- Duplicate UUIDs are rejected as conflicts; never copy a whole block including its ID comment.
 - New cards are created with Anki's duplicate check disabled by default; change **Allow duplicate notes** in settings if you want Anki to reject duplicates.
 - Images, audio, PDFs, and other media are not uploaded in this MVP. Embedded media may appear as broken links in Anki; media support is a later slice.
 
@@ -148,7 +150,7 @@ bun run lint
 bun run check:read-only
 ```
 
-`check:read-only` fails if source code calls a vault-mutating Obsidian API.
+`check:read-only` fails if source code calls a vault-mutating Obsidian API outside the single allowlisted UUID writer (`src/obsidian/uuid-writer.ts`).
 
 ## How sync works
 

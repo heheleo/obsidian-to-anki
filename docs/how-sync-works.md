@@ -2,7 +2,7 @@
 
 This is a guided tour of how **Obsidian to Anki** turns an `anki` block into an Anki note, how it decides whether that note already exists, and what every source file is responsible for.
 
-> **Status:** This document describes the planned embedded-UUID architecture on branch `embedded-card-uuids`. The current `master` code still uses hash matching and does not write IDs. This change deliberately replaces the old “never write to the vault” rule with “write only the hidden ID comment when it is missing.”
+> **Status:** This document describes the embedded-UUID architecture implemented on branch `embedded-card-uuids`. The previous `master` code still uses hash matching and does not write IDs until this branch is merged. This change deliberately replaces the old “never write to the vault” rule with “write only the hidden ID comment when it is missing.”
 
 The short version:
 
@@ -356,7 +356,7 @@ Existing notes have no ID comment. The migration path is:
 6. Reparse the file.
 7. Continue with normal explicit-ID matching and planning.
 
-The **Embed card IDs** command performs steps 1–5 without syncing Anki, so a vault can be prepared before a sync.
+The **Embed card identifiers** command performs steps 1–5 without syncing Anki, so a vault can be prepared before a sync.
 
 ### 5.6 Duplicate UUIDs
 
@@ -834,7 +834,7 @@ Approximate sizes on the current tree:
 
 Do not delete the legacy path until every block in the target vaults has been migrated.
 
-1. Migrate all blocks with the **Embed card IDs** command or normal syncs.
+1. Migrate all blocks with the **Embed card identifiers** command or normal syncs.
 2. Verify that every parsed card has `sourceId` and every file has unique IDs.
 3. Remove the legacy exact/fallback pairing and cross-file hash transfer from `matcher.ts`.
 4. Make `sourceId` required in the parser; treat a missing ID as a new block that gets one immediately.
