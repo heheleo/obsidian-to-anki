@@ -290,6 +290,28 @@ export function matchFile(input: MatchFileInput): MatchFileResult {
 	};
 }
 
+export function findMovedCardId(
+	card: ParsedCard,
+	state: PersistedState,
+	currentPaths: ReadonlySet<string>,
+): string | null {
+	const candidates = new Set<string>();
+	for (const [path, file] of Object.entries(state.files)) {
+		if (currentPaths.has(path)) continue;
+		for (const cardId of file.order) {
+			const entry = state.cards[cardId];
+			if (!entry || entry.noteId === null) continue;
+			if (entry.model !== card.model) continue;
+			if (entry.hash !== card.hash) continue;
+			candidates.add(cardId);
+		}
+	}
+	if (candidates.size > 1) {
+		throw new Error('Multiple moved cards match this block');
+	}
+	return [...candidates][0] ?? null;
+}
+
 export function matchVault(input: MatchVaultInput): MatchVaultResult {
 	const currentPaths = new Set(
 		input.currentPaths ?? input.files.map((file) => file.file),
@@ -311,49 +333,58 @@ export function matchVault(input: MatchVaultInput): MatchVaultResult {
 		ambiguous.push(...result.ambiguous);
 	}
 
-	const sourceOccurrences = new Map<
+	const owners = new Map<
 		string,
 		Array<{ file: string; lineStart: number }>
 	>();
-	const noteOccurrence = (card: ParsedCard, file: string): void => {
-		if (!card.sourceId) return;
-		const list = sourceOccurrences.get(card.sourceId) ?? [];
-		list.push({ file, lineStart: card.lineStart });
-		sourceOccurrences.set(card.sourceId, list);
-	};
-	for (const [file, result] of Object.entries(results)) {
-		for (const assignment of result.assignments) {
-			noteOccurrence(assignment.card, file);
+	const addOwner = (cardId: string, file: string, lineStart: number): void => {
+		const list = owners.get(cardId) ?? [];
+		if (!list.some((owner) => owner.file === file)) {
+			list.push({ file, lineStart });
 		}
-		for (const next of result.newCards) noteOccurrence(next.card, file);
+		owners.set(cardId, list);
+	};
+
+	const parsedFiles = new Set(Object.keys(results));
+	for (const [file, result] of Object.entries(results)) {
+		const lines = new Map<string, number>();
+		for (const assignment of result.assignments) {
+			lines.set(assignment.cardId, assignment.card.lineStart);
+		}
+		for (const next of result.newCards) {
+			if (!lines.has(next.cardId)) lines.set(next.cardId, next.card.lineStart);
+		}
+		for (const cardId of result.nextFile.order) {
+			addOwner(cardId, file, lines.get(cardId) ?? 1);
+		}
+	}
+	for (const path of currentPaths) {
+		if (parsedFiles.has(path)) continue;
+		const previous = input.state.files[path];
+		for (const cardId of previous?.order ?? []) {
+			addOwner(cardId, path, 1);
+		}
 	}
 
-	const duplicateSourceIds = new Set<string>();
-	for (const [id, occurrences] of sourceOccurrences) {
+	const conflictIds = new Set<string>();
+	for (const [cardId, occurrences] of owners) {
 		if (occurrences.length < 2) continue;
-		duplicateSourceIds.add(id);
+		conflictIds.add(cardId);
 		for (const occurrence of occurrences) {
 			ambiguous.push({
 				file: occurrence.file,
 				lineStart: occurrence.lineStart,
-				reason: `Duplicate anki-card ID "${id}"`,
+				reason: `Card ID "${cardId}" appears in multiple live files`,
 			});
 		}
 	}
-	for (const id of duplicateSourceIds) {
+	if (conflictIds.size > 0) {
 		for (const result of Object.values(results)) {
 			result.assignments = result.assignments.filter(
-				(assignment) => assignment.card.sourceId !== id,
+				(assignment) => !conflictIds.has(assignment.cardId),
 			);
 			result.newCards = result.newCards.filter(
-				(next) => next.card.sourceId !== id,
-			);
-			const keep = result.nextFile.order.map((cardId) => cardId !== id);
-			result.nextFile.order = result.nextFile.order.filter(
-				(_, index) => keep[index],
-			);
-			result.nextFile.hashes = result.nextFile.hashes.filter(
-				(_, index) => keep[index],
+				(next) => !conflictIds.has(next.cardId),
 			);
 		}
 	}

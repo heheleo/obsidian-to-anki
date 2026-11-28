@@ -107,6 +107,7 @@ Full examples are in [docs/syntax.md](docs/syntax.md).
 - **Sync vault** — incremental sync of changed notes.
 - **Retry failed cards** — retry non-review errors.
 - **Test Anki connection** — verify the endpoint and API version.
+- **Embed card identifiers** — add missing UUID comments without syncing (connect once first so note types are cached).
 - **Clean up orphaned Anki notes** — explicitly delete notes whose blocks are gone.
 - **Show last sync report** — reopen the last result.
 

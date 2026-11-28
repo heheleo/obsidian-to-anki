@@ -27,11 +27,11 @@ test('inserts after closing fences without shifting earlier insertions', () => {
 });
 
 test('does not duplicate an existing comment', () => {
-	const text = `code\n<!-- anki-card: ${a} -->\n`;
+	const text = `\`\`\`\n<!-- anki-card: ${a} -->\n`;
 	expect(insertCardIdComments(text, [{ afterLine: 1, id: a }])).toBe(text);
 });
 
-test('reuses the closing fence indentation and preserves no trailing newline', () => {
+test('reuses the closing fence indentation when appending after the final line', () => {
 	const text = ['  ```anki', '  Front: x', '  Back: y', '  ```'].join('\n');
 	const result = insertCardIdComments(text, [{ afterLine: 4, id: a }]);
 	expect(result).toBe(
@@ -41,6 +41,13 @@ test('reuses the closing fence indentation and preserves no trailing newline', (
 
 
 test('does not duplicate a comment separated by blank lines', () => {
-	const text = `code\n\n<!-- anki-card: ${a} -->\n`;
+	const text = `\`\`\`\n\n<!-- anki-card: ${a} -->\n`;
 	expect(insertCardIdComments(text, [{ afterLine: 1, id: a }])).toBe(text);
+});
+
+
+test('refuses to insert after a line that is not a closing fence', () => {
+	expect(() =>
+		insertCardIdComments('not a fence\n', [{ afterLine: 1, id: a }]),
+	).toThrow('not a closing fence');
 });

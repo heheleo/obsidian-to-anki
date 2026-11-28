@@ -11,12 +11,13 @@ test('maps missing IDs by card and ignores cards that already have one', () => {
 		lineEnd: 10,
 		sourceId: '550e8400-e29b-41d4-a716-446655440000',
 	});
+	const oldId = '550e8400-e29b-41d4-a716-446655440001';
 	const insertions = planMissingCardIds(
 		[legacy, already],
-		[{ card: legacy, cardId: 'old-id' }],
+		[{ card: legacy, cardId: oldId }],
 		[],
 	);
-	expect(insertions).toEqual([{ afterLine: 5, id: 'old-id' }]);
+	expect(insertions).toEqual([{ afterLine: 5, id: oldId }]);
 });
 
 test('migrates a legacy card by writing its existing UUID', async () => {
@@ -84,4 +85,33 @@ test('migrates a legacy card by writing its existing UUID', async () => {
 	});
 	expect(second.assignments[0]?.cardId).toBe(oldID);
 	expect(second.newCards).toEqual([]);
+});
+
+test('uses a moved-card ID override instead of a generated ID', () => {
+	const legacy = card('legacy', 'h-legacy', {
+		lineEnd: 5,
+		sourceId: null,
+	});
+	const moved = '550e8400-e29b-41d4-a716-446655440000';
+	const insertions = planMissingCardIds(
+		[legacy],
+		[],
+		[{ card: legacy, cardId: 'generated' }],
+		new Map([[legacy, moved]]),
+	);
+	expect(insertions).toEqual([{ afterLine: 5, id: moved }]);
+});
+
+test('rejects an invalid ID before writing a comment', () => {
+	const legacy = card('legacy', 'h-legacy', {
+		lineEnd: 5,
+		sourceId: null,
+	});
+	expect(() =>
+		planMissingCardIds(
+			[legacy],
+			[{ card: legacy, cardId: 'not-a-uuid' }],
+			[],
+		),
+	).toThrow('Invalid anki-card ID');
 });

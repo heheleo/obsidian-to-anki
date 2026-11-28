@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { matchFile, matchVault } from '../src/sync/matcher';
+import { findMovedCardId, matchFile, matchVault } from '../src/sync/matcher';
 import { createEmptyState } from '../src/sync/state';
 import { card, entry } from './helpers';
 
@@ -263,4 +263,105 @@ test('an explicit ID moved to a new file is not orphaned', () => {
 	});
 	expect(result.files['New.md']?.assignments[0]?.cardId).toBe(id);
 	expect(result.orphanedIds).toEqual([]);
+});
+
+test('rejects a copied explicit ID when the source file is unchanged', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'A.md' }) };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [
+			{
+				file: 'B.md',
+				cards: [card('B', 'h-b', { file: 'B.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+		generateId: () => 'generated',
+	});
+	expect(result.files['B.md']?.assignments).toEqual([]);
+	expect(result.ambiguous.length).toBeGreaterThan(0);
+});
+
+test('rejects a legacy assignment that collides with an explicit ID', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'A.md' }) };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [
+			{
+				file: 'A.md',
+				cards: [card('A', 'h-a', { file: 'A.md' })],
+				fullyValid: true,
+			},
+			{
+				file: 'B.md',
+				cards: [card('B', 'h-b', { file: 'B.md', sourceId: id })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['A.md', 'B.md'],
+		generateId: () => 'generated',
+	});
+	expect(result.files['A.md']?.assignments).toEqual([]);
+	expect(result.files['B.md']?.assignments).toEqual([]);
+	expect(result.ambiguous.length).toBeGreaterThan(0);
+});
+
+
+test('reuses a moved card ID when the old file is missing', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'Old.md' }) };
+	state.files['Old.md'] = {
+		path: 'Old.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['h-a'],
+	};
+	expect(
+		findMovedCardId(
+			card('A', 'h-a', { file: 'New.md' }),
+			state,
+			new Set(['New.md']),
+		),
+	).toBe(id);
+});
+
+test('does not reuse an ID when the moved card content changed', () => {
+	const id = '550e8400-e29b-41d4-a716-446655440000';
+	const state = createEmptyState();
+	state.cards = { [id]: entry(id, 'note-a', 'h-a', { file: 'Old.md' }) };
+	state.files['Old.md'] = {
+		path: 'Old.md',
+		mtime: 1,
+		size: 1,
+		order: [id],
+		hashes: ['h-a'],
+	};
+	expect(
+		findMovedCardId(
+			card('A', 'h-changed', { file: 'New.md' }),
+			state,
+			new Set(['New.md']),
+		),
+	).toBeNull();
 });

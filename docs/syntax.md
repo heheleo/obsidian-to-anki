@@ -74,8 +74,9 @@ Back: cat
 - The UUID is the card's stable identity and the key used in plugin state.
 - The comment is hidden in Reading view; it is visible in source mode.
 - Do not copy the comment with the block. Two blocks with the same UUID are rejected as a conflict.
-- If you delete the comment, the next sync re-embeds the existing UUID; it does not create a new note.
+- If you delete the comment, the next sync usually re-embeds the existing UUID. If the card was also heavily edited or its model changed, matching may not be confident; run **Embed card identifiers** first when repairing many files.
 - Existing notes are migrated automatically. The plugin reuses the UUID already stored in `data.json`, so the Anki note link is preserved.
+- **Embed card identifiers** requires the note-type cache from one prior Anki connection.
 
 ## Metadata keys
 

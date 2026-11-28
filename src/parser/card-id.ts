@@ -12,6 +12,7 @@ export function isCardId(value: string): boolean {
 }
 
 export function formatCardIdComment(id: string): string {
+	if (!isCardId(id)) throw new Error('Invalid anki-card ID');
 	return `<!-- anki-card: ${id.toLowerCase()} -->`;
 }
 

@@ -35,7 +35,7 @@ export function findForbiddenVaultWrites(
 	const findings: Finding[] = [];
 
 	for (const file of files) {
-		if (allowedPaths.has(file.path)) continue;
+		if (allowedPaths.has(file.path.replace(/\\/g, '/'))) continue;
 		const lines = file.text.split('\n');
 		for (const [lineIndex, line] of lines.entries()) {
 			for (const { rule, pattern } of RULES) {

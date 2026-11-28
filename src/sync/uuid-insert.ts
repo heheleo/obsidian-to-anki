@@ -1,12 +1,14 @@
 import type { ParsedCard } from '../types';
 import type { Assignment, NewAssignment } from './matcher';
-import { formatCardIdComment, parseCardIdLine } from '../parser/card-id';
+import { formatCardIdComment, isCardId, parseCardIdLine } from '../parser/card-id';
 
 export interface CardIdInsertion {
 	/** 1-based line number of the closing fence. */
 	afterLine: number;
 	id: string;
 }
+
+const CLOSING_FENCE = /^\s{0,3}(`{3,}|~{3,})\s*$/;
 
 function hasCardIdComment(lines: string[], afterLine: number): boolean {
 	let index = afterLine;
@@ -38,6 +40,11 @@ export function insertCardIdComments(
 		if (insertion.afterLine > lines.length) {
 			throw new Error(`Insertion line ${insertion.afterLine} is past the file`);
 		}
+		if (!CLOSING_FENCE.test(lines[insertion.afterLine - 1] ?? '')) {
+			throw new Error(
+				`Insertion line ${insertion.afterLine} is not a closing fence`,
+			);
+		}
 		if (seen.has(insertion.id)) continue;
 		seen.add(insertion.id);
 		if (hasCardIdComment(lines, insertion.afterLine)) continue;
@@ -57,6 +64,7 @@ export function planMissingCardIds(
 	cards: ParsedCard[],
 	assignments: Assignment[],
 	newCards: NewAssignment[],
+	overrides: ReadonlyMap<ParsedCard, string> = new Map(),
 ): CardIdInsertion[] {
 	const assigned = new Map<ParsedCard, string>();
 	for (const assignment of assignments) {
@@ -68,8 +76,11 @@ export function planMissingCardIds(
 	const seen = new Set<string>();
 	for (const card of cards) {
 		if (card.sourceId !== null) continue;
-		const id = assigned.get(card)?.trim();
+		const id = (overrides.get(card) ?? assigned.get(card))?.trim();
 		if (!id) continue;
+		if (!isCardId(id)) {
+			throw new Error(`Invalid anki-card ID "${id}"`);
+		}
 		if (seen.has(id)) {
 			throw new Error(`Duplicate anki-card ID "${id}"`);
 		}

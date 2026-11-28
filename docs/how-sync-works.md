@@ -2,8 +2,6 @@
 
 This is a guided tour of how **Obsidian to Anki** turns an `anki` block into an Anki note, how it decides whether that note already exists, and what every source file is responsible for.
 
-> **Status:** This document describes the embedded-UUID architecture implemented on branch `embedded-card-uuids`. The previous `master` code still uses hash matching and does not write IDs until this branch is merged. This change deliberately replaces the old “never write to the vault” rule with “write only the hidden ID comment when it is missing.”
-
 The short version:
 
 > Obsidian is the source of truth. The plugin reads notes, compiles each block into a card, and uses a stable UUID embedded after the block as the card’s identity. It writes that UUID once when a block does not have one, then sends only the resulting creates/updates to AnkiConnect. It never pulls Anki edits back.
@@ -312,14 +310,23 @@ Relevant shape:
         "syncedFieldHashes": { "Front": "...", "Back": "..." },
         "syncedTags": [],
         "status": "synced",
-        "preview": "What is the capital of Australia?"
+        "preview": "What is the capital of Australia?",
+        "error": null,
+        "errorKind": null,
+        "lastSyncedAt": 123456789
       }
-    }
+    },
+    "configRevision": 0,
+    "noteTypes": {},
+    "decks": {},
+    "metadataUpdatedAt": null
   }
 }
 ```
 
 - `files[path].order` and `hashes` are still present during the migration. They support the legacy hash path and file change detection. Once every block has an ID, they can be reduced or removed in a cleanup change.
+- `configRevision` forces a reparse when defaults change.
+- `noteTypes` and `decks` cache Anki metadata; `metadataUpdatedAt` controls refresh.
 - `cards[uuid]` is the authoritative record for that block.
 - `hash` is the current content hash; `syncedHash` is the last successfully synced hash.
 - `hash !== syncedHash` means the card is modified even though `modified` is not stored.
@@ -328,7 +335,7 @@ Relevant shape:
 
 1. Parser reads `sourceId`.
 2. Matcher looks up `state.cards[sourceId]`.
-3. If the entry exists and points at this file, the block is assigned directly. Hash matching is not used for identity.
+3. If the entry exists — possibly transferred from a file that was moved — the block is assigned directly. Hash matching is not used for identity.
 4. If the block content changed, the planner sees `hash !== syncedHash` and plans an update.
 5. If the hash is unchanged, the card is skipped.
 
@@ -352,18 +359,20 @@ Existing notes have no ID comment. The migration path is:
 2. Run the legacy hash matcher against the previous `FileEntry`.
 3. For a matched card, use the **existing** `CardEntry.id` as the UUID. Do not generate a new one; that would orphan the existing Anki note.
 4. For an unmatched new card, generate a new UUID.
-5. Write all missing comments.
-6. Reparse the file.
-7. Continue with normal explicit-ID matching and planning.
+5. If the old file path is missing (external move), reuse the exact-hash card ID from that missing file; if its content changed too, the ID cannot be preserved automatically.
+6. Write all missing comments.
+7. Reparse the file.
+8. Continue with normal explicit-ID matching and planning.
 
-The **Embed card identifiers** command performs steps 1–5 without syncing Anki, so a vault can be prepared before a sync.
+The **Embed card identifiers** command performs steps 1–5 without syncing Anki, so a vault can be prepared before a sync. It requires the note-type cache from one prior Anki connection, and it reports files it could not migrate.
 
 ### 5.6 Duplicate UUIDs
 
 A UUID must identify exactly one block.
 
 - Two blocks with the same UUID in one file: parse error; the file does not sync.
-- The same UUID in two live files: conflict; neither block writes to Anki.
+- The same UUID in two live, indexed files: conflict; neither block writes to Anki.
+- A file that has never been indexed can hide a duplicate until **Sync vault** parses it.
 - A UUID in a file but no state entry: treated as a new card. This is safe for a genuinely new ID, but if state was lost it may duplicate an existing Anki note.
 
 ### 5.7 Moves, deletes, and orphans
@@ -542,7 +551,7 @@ The report contains:
 
 - The Obsidian `rename` event updates state paths.
 - If the event was missed, the next scan sees `U1` in the new file. The state entry for `U1` is updated to the new path.
-- No duplicates should be created.
+- If the UUID has not been written yet, migration looks for an exact-hash card in a missing state file and reuses that ID. If the content changed at the same time, it may generate a new ID and require manual repair.
 
 ### Delete a block
 

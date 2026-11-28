@@ -53,14 +53,18 @@ export function registerCommands(plugin: ObsidianToAnkiPlugin): void {
 		name: 'Embed card identifiers',
 		callback: async () => {
 			try {
-				const added = await plugin.service.embedCardIds();
+				const result = await plugin.service.embedCardIds();
+				const summary =
+					result.added === 0
+						? 'No missing card identifiers'
+						: `Embedded ${result.added} card identifier${result.added === 1 ? '' : 's'}`;
 				new Notice(
-					added === 0
-						? 'No missing card IDs'
-						: `Embedded ${added} card ID${added === 1 ? '' : 's'}`,
+					result.failures.length === 0
+						? summary
+						: `${summary}; ${result.failures.length} file(s) failed. ${result.failures[0]}`,
 				);
 			} catch (error) {
-				new Notice(`Could not embed card IDs: ${messageOf(error)}`);
+				new Notice(`Could not embed card identifiers: ${messageOf(error)}`);
 			}
 		},
 	});

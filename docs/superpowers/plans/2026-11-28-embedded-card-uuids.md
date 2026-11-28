@@ -413,7 +413,7 @@ git commit -m "feat: use embedded card IDs as the primary identity"
     newCards: NewAssignment[],
   ): CardIdInsertion[]
   ```
-- Produces: `SyncService.embedCardIds(): Promise<number>` for the migration command.
+- Produces: `SyncService.embedCardIds(): Promise<{ added: number; failures: string[] }>` for the migration command.
 
 - [ ] **Step 1: Write the failing test**
 

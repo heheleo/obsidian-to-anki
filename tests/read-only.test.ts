@@ -43,3 +43,18 @@ test('allows only the UUID writer to mutate the vault', () => {
 		},
 	]);
 });
+
+
+test('normalizes Windows separators in the allowlist', () => {
+	expect(
+		findForbiddenVaultWrites(
+			[
+				{
+					path: 'src\\obsidian\\uuid-writer.ts',
+					text: 'await app.vault.process(file, (data) => data);',
+				},
+			],
+			new Set(['src/obsidian/uuid-writer.ts']),
+		),
+	).toEqual([]);
+});
