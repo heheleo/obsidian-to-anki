@@ -94,6 +94,38 @@ describe('parseNoteFile', () => {
 		expect(unknown.issues[0]?.message).toContain('Nope');
 	});
 
+	test('associates an ID comment after the closing fence', async () => {
+		const id = '550e8400-e29b-41d4-a716-446655440000';
+		const text = [
+			'```anki',
+			'Front: 猫',
+			'Back: cat',
+			'```',
+			`<!-- anki-card: ${id} -->`,
+			'',
+		].join('\n');
+		const result = await parseNoteFile(text, ctx);
+		expect(result.cards[0]?.sourceId).toBe(id);
+		expect(result.cards[0]?.lineEnd).toBe(4);
+	});
+
+	test('rejects duplicate IDs in one file', async () => {
+		const id = '550e8400-e29b-41d4-a716-446655440000';
+		const block = (front: string) =>
+			[
+				'```anki',
+				`Front: ${front}`,
+				'Back: x',
+				'```',
+				`<!-- anki-card: ${id} -->`,
+			].join('\n');
+		const result = await parseNoteFile(`${block('a')}\n\n${block('b')}`, ctx);
+		expect(result.fullyValid).toBe(false);
+		expect(
+			result.issues.some((issue) => issue.message.includes('Duplicate')),
+		).toBe(true);
+	});
+
 	test('reports invalid YAML and never throws', async () => {
 		const result = await parseNoteFile('```anki\nFront: [\n```', ctx);
 		expect(result.cards).toHaveLength(0);
