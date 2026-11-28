@@ -18,9 +18,10 @@ import { createSourceProvider, type SourceProvider } from '../obsidian/source';
 import type { PluginSettings } from '../settings';
 import { createSyncAnki } from '../sync/anki-adapter';
 import { executePlan, type SyncResult } from '../sync/engine';
-import { matchVault } from '../sync/matcher';
+import { matchFile, matchVault } from '../sync/matcher';
 import { planSync } from '../sync/plan';
 import { retryableFilePaths } from '../sync/retry';
+import { planMissingCardIds } from '../sync/uuid-insert';
 import { resolveCard } from '../sync/resolution';
 import type { ResolvedCard } from '../sync/resolution';
 import type {
@@ -29,8 +30,10 @@ import type {
 	ParsedCard,
 	PersistedState,
 } from '../types';
+import { messageOf } from '../utils/errors';
 import { CardRenderer } from './card-renderer';
 import { openOrphanCleanup } from './orphan-cleanup';
+import { writeCardIds } from './uuid-writer';
 import { SyncReportModal } from './report-modal';
 
 const METADATA_MAX_AGE_MS = 5 * 60 * 1000;
@@ -177,11 +180,47 @@ export class SyncService {
 		);
 	}
 
-	private async parsePath(file: TFile): Promise<ParsedFile> {
-		return parseNoteFile(
-			await this.source.read(file.path),
-			this.parseContextFor(file.path),
+	private async parsePath(
+		file: TFile,
+		fresh = false,
+	): Promise<ParsedFile> {
+		const active = this.activeFilePath() === file.path;
+		const text =
+			active || !fresh
+				? await this.source.read(file.path)
+				: await this.host.app.vault.read(file);
+		return parseNoteFile(text, this.parseContextFor(file.path));
+	}
+
+	private async migrateMissingIds(
+		file: TFile,
+		parsed: ParsedFile,
+	): Promise<{ parsed: ParsedFile; added: number }> {
+		if (!parsed.fullyValid) return { parsed, added: 0 };
+		if (!parsed.cards.some((card) => card.sourceId === null)) {
+			return { parsed, added: 0 };
+		}
+
+		const legacy = matchFile({
+			file: file.path,
+			cards: parsed.cards,
+			previous: this.state().files[file.path],
+			cardsById: this.state().cards,
+			fullyValid: true,
+			generateId: () => crypto.randomUUID(),
+		});
+		const insertions = planMissingCardIds(
+			parsed.cards,
+			legacy.assignments,
+			legacy.newCards,
 		);
+		if (insertions.length === 0) return { parsed, added: 0 };
+
+		await writeCardIds(this.host.app, file, insertions);
+		return {
+			parsed: await this.parsePath(file, true),
+			added: insertions.length,
+		};
 	}
 
 	private async attachAnkiFields(cards: ParsedCard[]): Promise<void> {
@@ -299,10 +338,25 @@ export class SyncService {
 				if (!active && this.isFileUnchanged(file, retryablePaths)) continue;
 				const parsed = await this.parsePath(file);
 				parseIssues.push(...parsed.issues);
+				let migrated = parsed;
+				if (parsed.fullyValid && parsed.cards.some((card) => card.sourceId === null)) {
+					try {
+						const result = await this.migrateMissingIds(file, parsed);
+						migrated = result.parsed;
+						parseIssues.push(...migrated.issues);
+					} catch (error) {
+						parseIssues.push({
+							file: file.path,
+							line: 1,
+							message: `Could not write card IDs: ${messageOf(error)}`,
+						});
+						migrated = { ...parsed, fullyValid: false };
+					}
+				}
 				changed.push({
 					file: file.path,
-					cards: parsed.cards,
-					fullyValid: parsed.fullyValid,
+					cards: migrated.cards,
+					fullyValid: migrated.fullyValid,
 				});
 			}
 
@@ -400,6 +454,27 @@ export class SyncService {
 		} finally {
 			this.syncing = false;
 		}
+	}
+
+	async embedCardIds(): Promise<number> {
+		if (!this.hasMetadata()) {
+			throw new Error('Connect to Anki once before embedding card IDs');
+		}
+		let added = 0;
+		for (const file of this.host.app.vault.getMarkdownFiles()) {
+			const parsed = await this.parsePath(file);
+			if (!parsed.fullyValid) continue;
+			try {
+				const result = await this.migrateMissingIds(file, parsed);
+				added += result.added;
+			} catch (error) {
+				console.warn('[obsidian-to-anki] could not embed card IDs', {
+					file: file.path,
+					error,
+				});
+			}
+		}
+		return added;
 	}
 
 	async testConnection(): Promise<string> {

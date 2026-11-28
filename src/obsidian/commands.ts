@@ -49,6 +49,23 @@ export function registerCommands(plugin: ObsidianToAnkiPlugin): void {
 	});
 
 	plugin.addCommand({
+		id: 'embed-card-ids',
+		name: 'Embed card identifiers',
+		callback: async () => {
+			try {
+				const added = await plugin.service.embedCardIds();
+				new Notice(
+					added === 0
+						? 'No missing card IDs'
+						: `Embedded ${added} card ID${added === 1 ? '' : 's'}`,
+				);
+			} catch (error) {
+				new Notice(`Could not embed card IDs: ${messageOf(error)}`);
+			}
+		},
+	});
+
+	plugin.addCommand({
 		id: 'cleanup-orphans',
 		name: 'Clean up orphaned Anki notes',
 		callback: () => plugin.service.cleanupOrphans(),

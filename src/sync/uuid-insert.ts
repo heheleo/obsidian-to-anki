@@ -1,3 +1,5 @@
+import type { ParsedCard } from '../types';
+import type { Assignment, NewAssignment } from './matcher';
 import { formatCardIdComment, parseCardIdLine } from '../parser/card-id';
 
 export interface CardIdInsertion {
@@ -48,4 +50,31 @@ export function insertCardIdComments(
 		);
 	}
 	return lines.join('\n');
+}
+
+
+export function planMissingCardIds(
+	cards: ParsedCard[],
+	assignments: Assignment[],
+	newCards: NewAssignment[],
+): CardIdInsertion[] {
+	const assigned = new Map<ParsedCard, string>();
+	for (const assignment of assignments) {
+		assigned.set(assignment.card, assignment.cardId);
+	}
+	for (const next of newCards) assigned.set(next.card, next.cardId);
+
+	const insertions: CardIdInsertion[] = [];
+	const seen = new Set<string>();
+	for (const card of cards) {
+		if (card.sourceId !== null) continue;
+		const id = assigned.get(card)?.trim();
+		if (!id) continue;
+		if (seen.has(id)) {
+			throw new Error(`Duplicate anki-card ID "${id}"`);
+		}
+		seen.add(id);
+		insertions.push({ afterLine: card.lineEnd, id });
+	}
+	return insertions;
 }
