@@ -365,3 +365,193 @@ test('does not reuse an ID when the moved card content changed', () => {
 		),
 	).toBeNull();
 });
+
+test('ignores order entries whose state record is missing', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a') };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['ghost', 'a'],
+		hashes: ['h-ghost', 'h-a'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('A', 'h-a')],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments.map((assignment) => assignment.cardId)).toEqual([
+		'a',
+	]);
+});
+
+test('pairs equal counts by position when the hashes all changed', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a') };
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('rewritten', 'h-new')],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments[0]?.cardId).toBe('a');
+	expect(result.orphanedIds).toEqual([]);
+});
+
+test('pairs unequal counts by preview similarity', () => {
+	const state = createEmptyState();
+	state.cards = {
+		a: entry('a', 'note-a', 'h-a', { preview: 'capital of australia' }),
+		b: entry('b', 'note-b', 'h-b', {
+			model: 'Cloze',
+			preview: 'weather forecast',
+		}),
+	};
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a', 'b'],
+		hashes: ['h-a', 'h-b'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('C', 'h-c', { preview: 'capital of australia' })],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments[0]?.cardId).toBe('a');
+	expect(result.orphanedIds).toEqual(['b']);
+});
+
+test('reports cards that cannot be matched confidently', () => {
+	const state = createEmptyState();
+	state.cards = {
+		a: entry('a', 'note-a', 'h-a', { preview: 'aaaa' }),
+		b: entry('b', 'note-b', 'h-b', { preview: 'bbbb' }),
+	};
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a', 'b'],
+		hashes: ['h-a', 'h-b'],
+	};
+	const result = matchFile({
+		file: 'A.md',
+		cards: [card('C', 'h-c', { preview: 'zzzz' })],
+		previous: state.files['A.md'],
+		cardsById: state.cards,
+		fullyValid: true,
+		generateId: () => 'generated',
+	});
+	expect(result.assignments).toEqual([]);
+	expect(result.ambiguous[0]?.reason).toContain('confidently');
+	expect(result.orphanedIds).toEqual(['a', 'b']);
+});
+
+test('an invalid file without previous state gets an empty index', () => {
+	const result = matchFile({
+		file: 'New.md',
+		cards: [],
+		cardsById: {},
+		fullyValid: false,
+		generateId: () => 'x',
+	});
+	expect(result.nextFile).toEqual({
+		path: 'New.md',
+		mtime: 0,
+		size: 0,
+		order: [],
+		hashes: [],
+	});
+});
+
+test('refuses to guess when multiple moved cards match', () => {
+	const state = createEmptyState();
+	state.cards = {
+		a: entry('a', 'note-a', 'h-a', { file: 'A.md' }),
+		b: entry('b', 'note-b', 'h-a', { file: 'B.md' }),
+	};
+	state.files['A.md'] = {
+		path: 'A.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	state.files['B.md'] = {
+		path: 'B.md',
+		mtime: 1,
+		size: 1,
+		order: ['b'],
+		hashes: ['h-a'],
+	};
+	expect(() =>
+		findMovedCardId(card('A', 'h-a'), state, new Set()),
+	).toThrow('Multiple moved cards');
+});
+
+test('reuses a missing card ID when its hash appears in a new file', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a', { file: 'Old.md' }) };
+	state.files['Old.md'] = {
+		path: 'Old.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [
+			{
+				file: 'New.md',
+				cards: [card('A', 'h-a', { file: 'New.md', lineStart: 1 })],
+				fullyValid: true,
+			},
+		],
+		state,
+		currentPaths: ['New.md'],
+		generateId: () => 'generated',
+	});
+	expect(result.transfers).toEqual([
+		{ cardId: 'a', fromFile: 'Old.md', toFile: 'New.md' },
+	]);
+	expect(result.files['New.md']?.assignments[0]?.cardId).toBe('a');
+	expect(result.orphanedIds).toEqual([]);
+});
+
+test('deduplicates orphan candidates from missing and parsed files', () => {
+	const state = createEmptyState();
+	state.cards = { a: entry('a', 'note-a', 'h-a', { file: 'Gone.md' }) };
+	state.files['Gone.md'] = {
+		path: 'Gone.md',
+		mtime: 1,
+		size: 1,
+		order: ['a'],
+		hashes: ['h-a'],
+	};
+	const result = matchVault({
+		files: [{ file: 'Gone.md', cards: [], fullyValid: true }],
+		state,
+		currentPaths: [],
+		generateId: () => 'generated',
+	});
+	expect(result.files['Gone.md']?.orphanedIds).toEqual(['a']);
+	expect(result.orphanedIds).toEqual(['a']);
+});

@@ -450,3 +450,383 @@ test('does not send an empty note patch', async () => {
 	expect(result.failed).toBe(0);
 	expect(state.cards.a?.status).toBe('synced');
 });
+
+function emptyPlan(overrides: Partial<SyncPlan> = {}): SyncPlan {
+	return {
+		creates: [],
+		updates: [],
+		skipped: 0,
+		needsReview: [],
+		modelErrors: [],
+		orphanedIds: [],
+		ambiguous: [],
+		...overrides,
+	};
+}
+
+test('creates state for a card that has never been recorded', async () => {
+	const state = createEmptyState();
+	const client = fakeSyncAnki({
+		createNotes: async (notes) =>
+			notes.map((_, index) => ({
+				index,
+				result: { noteId: `note-${index}`, cardIds: [`card-${index}`] },
+			})),
+	});
+	const result = await executePlan(
+		emptyPlan({
+			creates: [{ card: card('A', 'h-a'), cardId: 'a' }],
+		}),
+		runtime(client, state),
+	);
+
+	expect(result.created).toBe(1);
+	expect(state.cards.a).toMatchObject({
+		id: 'a',
+		file: 'A.md',
+		noteId: 'note-0',
+		cardIds: ['card-0'],
+		status: 'synced',
+		syncedHash: 'h-a',
+	});
+});
+
+test('sends prepared Anki fields when the card has them', async () => {
+	const state = createEmptyState();
+	let fields: Record<string, string> | undefined;
+	const client = fakeSyncAnki({
+		createNotes: async (notes) => {
+			fields = notes[0]?.fields;
+			return [{ index: 0, result: { noteId: 'n', cardIds: [] } }];
+		},
+	});
+	await executePlan(
+		emptyPlan({
+			creates: [
+				{
+					card: card('A', 'h-a', {
+						fields: { Front: '**A**', Back: 'b' },
+						ankiFields: { Front: '<b>A</b>', Back: 'b' },
+					}),
+					cardId: 'a',
+				},
+			],
+		}),
+		runtime(client, state),
+	);
+	expect(fields).toEqual({ Front: '<b>A</b>', Back: 'b' });
+});
+
+test('model changes are reported per card and skip unknown entries', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a');
+	const result = await executePlan(
+		emptyPlan({
+			modelErrors: [
+				{ cardId: 'a', reason: 'model changed' },
+				{ cardId: 'ghost', reason: 'model changed' },
+			],
+		}),
+		runtime(fakeSyncAnki({}), state),
+	);
+
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.errorKind).toBe('modelChange');
+	expect(state.cards.a?.error).toBe('model changed');
+});
+
+test('a session failure fails creates and updates without aborting the rest', async () => {
+	const state = createEmptyState();
+	state.cards.u = entry('u', 'note-u', 'h-u');
+	let saves = 0;
+	const client = fakeSyncAnki({
+		ensureSession: async () => {
+			throw new AnkiConnectError('offline');
+		},
+	});
+	const result = await executePlan(
+		emptyPlan({
+			creates: [{ card: card('A', 'h-a'), cardId: 'new' }],
+			updates: [
+				{
+					card: card('U', 'h-u2'),
+					cardId: 'u',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+				{
+					card: card('X', 'h-x2'),
+					cardId: 'missing',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+			],
+		}),
+		runtime(client, state, {
+			save: async () => {
+				saves += 1;
+			},
+		}),
+	);
+
+	expect(result.failed).toBe(2);
+	expect(state.cards.new?.status).toBe('error');
+	expect(state.cards.u?.status).toBe('error');
+	expect(saves).toBe(1);
+});
+
+test('a create item without a result fails only that card', async () => {
+	const state = createEmptyState();
+	const client = fakeSyncAnki({
+		createNotes: async () => [
+			{ index: 0 },
+			{ index: 1, result: { noteId: 'note-1', cardIds: [] } },
+			{ index: 2, error: { code: 1, message: 'bad note' } },
+		],
+	});
+	const result = await executePlan(planWithCreates(state, 3), runtime(client, state));
+
+	expect(result.created).toBe(1);
+	expect(result.failed).toBe(2);
+	expect(result.errors.map((error) => error.message)).toEqual([
+		'Anki did not return a result',
+		'bad note',
+	]);
+});
+
+test('batches more than fifty creates per group', async () => {
+	const state = createEmptyState();
+	let batches = 0;
+	const client = fakeSyncAnki({
+		createNotes: async (notes) => {
+			batches += 1;
+			return notes.map((_, index) => ({
+				index,
+				result: { noteId: `n-${index}`, cardIds: [] },
+			}));
+		},
+	});
+	const result = await executePlan(
+		planWithCreates(state, 51),
+		runtime(client, state),
+	);
+
+	expect(batches).toBe(2);
+	expect(result.created).toBe(51);
+});
+
+test('recreates a note that disappeared from Anki', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', {
+		syncedHash: 'h-a',
+		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+	});
+	const client = fakeSyncAnki({
+		updateNote: async () => {
+			throw new AnkiConnectError('gone', { type: 'notFound' });
+		},
+		createNotes: async () => [
+			{ index: 0, result: { noteId: 'note-new', cardIds: ['card-new'] } },
+		],
+	});
+	const result = await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a2'),
+					cardId: 'a',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+			],
+		}),
+		runtime(client, state),
+	);
+
+	expect(result.created).toBe(1);
+	expect(state.cards.a?.noteId).toBe('note-new');
+	expect(state.cards.a?.status).toBe('synced');
+});
+
+test('a recreate without a result is reported as a failure', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', {
+		syncedHash: 'h-a',
+		syncedFieldHashes: { Front: 'f-A', Back: 'f-back' },
+	});
+	const client = fakeSyncAnki({
+		updateNote: async () => {
+			throw new AnkiConnectError('gone', { type: 'notFound' });
+		},
+		createNotes: async () => [{ index: 0 }],
+	});
+	const result = await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a2'),
+					cardId: 'a',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+			],
+		}),
+		runtime(client, state),
+	);
+
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.status).toBe('error');
+});
+
+test('does not recreate when recreation is disabled', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a');
+	const client = fakeSyncAnki({
+		updateNote: async () => {
+			throw new AnkiConnectError('gone', { type: 'notFound' });
+		},
+	});
+	const result = await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a2'),
+					cardId: 'a',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+			],
+		}),
+		runtime(client, state, { recreateMissing: false }),
+	);
+
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.status).toBe('error');
+});
+
+test('a deck-only move without card IDs fails the update', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', { cardIds: [] });
+	const result = await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a', { deck: 'Other' }),
+					cardId: 'a',
+					fieldDiff: { changedNames: [], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: true,
+				},
+			],
+		}),
+		runtime(fakeSyncAnki({}), state),
+	);
+
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.status).toBe('error');
+});
+
+test('falls back to stored card IDs when the update returns none', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', { cardIds: ['card-a'] });
+	const moved: string[][] = [];
+	const client = fakeSyncAnki({
+		updateNote: async () => note([]),
+		moveCards: async (ids) => {
+			moved.push(ids);
+			return [];
+		},
+	});
+	await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a', { deck: 'Other' }),
+					cardId: 'a',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: true,
+				},
+			],
+		}),
+		runtime(client, state),
+	);
+
+	expect(moved).toEqual([['card-a']]);
+});
+
+test('updates with missing state or no Anki note are reported', async () => {
+	const state = createEmptyState();
+	state.cards.b = entry('b', null, 'h-b', { status: 'new' });
+	const result = await executePlan(
+		emptyPlan({
+			updates: ['missing', 'b'].map((id) => ({
+				card: card(id.toUpperCase(), `h-${id}2`),
+				cardId: id,
+				fieldDiff: { changedNames: ['Front'], removedNames: [] },
+				tagsChanged: false,
+				deckChanged: false,
+			})),
+		}),
+		runtime(fakeSyncAnki({}), state),
+	);
+
+	expect(result.failed).toBe(2);
+	expect(result.errors.map((error) => error.message)).toEqual([
+		'Missing local card state',
+		'Card has no Anki note',
+	]);
+});
+
+test('marks orphaned state only for known cards', async () => {
+	const state = createEmptyState();
+	state.cards.orphan = entry('orphan', 'note-o', 'h-o');
+	const result = await executePlan(
+		emptyPlan({ orphanedIds: ['ghost', 'orphan'] }),
+		runtime(fakeSyncAnki({}), state),
+	);
+
+	expect(state.cards.orphan?.status).toBe('orphaned');
+	expect(result.orphaned).toBe(2);
+});
+
+test('carries the RPC type from a failed card move', async () => {
+	const state = createEmptyState();
+	state.cards.a = entry('a', 'note-a', 'h-a', { cardIds: ['card-a'] });
+	const result = await executePlan(
+		emptyPlan({
+			updates: [
+				{
+					card: card('A', 'h-a', { deck: 'Other' }),
+					cardId: 'a',
+					fieldDiff: { changedNames: [], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: true,
+				},
+			],
+		}),
+		runtime(
+			fakeSyncAnki({
+				moveCards: async () => [
+					{
+						index: 0,
+						error: {
+							code: 1002,
+							message: 'move failed',
+							data: { type: 'conflict' },
+						},
+					},
+				],
+			}),
+			state,
+		),
+	);
+
+	expect(result.failed).toBe(1);
+	expect(state.cards.a?.errorKind).toBe('conflict');
+});

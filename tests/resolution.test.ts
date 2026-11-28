@@ -59,3 +59,15 @@ test('resolves a card by its embedded UUID', async () => {
 	});
 	expect(result.cardId).toBe(id);
 });
+
+test('resolves a newly generated card by line', () => {
+	const result = resolveCard({
+		file: 'A.md',
+		lineStart: 6,
+		cards: [card('A', 'h-a', { lineStart: 6 })],
+		state: createEmptyState(),
+		generateId: () => 'generated',
+	});
+	expect(result.cardId).toBe('generated');
+	expect(result.card?.fields.Front).toBe('A');
+});

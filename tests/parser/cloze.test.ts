@@ -90,3 +90,80 @@ test('does not swallow text after an unmatched backtick', () => {
 		issues: [],
 	});
 });
+
+describe('protected regions', () => {
+	test('leaves fenced code blocks untouched', () => {
+		expect(compileCloze('```\n{literal}\n``` and {Canberra}')).toEqual({
+			text: '```\n{literal}\n``` and {{c1::Canberra}}',
+			groups: [1],
+			issues: [],
+		});
+	});
+
+	test('consumes an unclosed fence to the end of the string', () => {
+		expect(compileCloze('```\n{Canberra}')).toEqual({
+			text: '```\n{Canberra}',
+			groups: [],
+			issues: [],
+		});
+	});
+
+	test('protects math delimiters', () => {
+		expect(compileCloze('$$a{b}$$ {Canberra}')).toEqual({
+			text: '$$a{b}$$ {{c1::Canberra}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('\\(a{b}\\) {Canberra}')).toEqual({
+			text: '\\(a{b}\\) {{c1::Canberra}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('\\[a{b}\\] {Canberra}')).toEqual({
+			text: '\\[a{b}\\] {{c1::Canberra}}',
+			groups: [1],
+			issues: [],
+		});
+	});
+
+	test('leaves an unclosed math delimiter as text', () => {
+		expect(compileCloze('$$ {Canberra}')).toEqual({
+			text: '$$ {{c1::Canberra}}',
+			groups: [1],
+			issues: [],
+		});
+	});
+});
+
+describe('malformed native markers', () => {
+	test('reports an unclosed native cloze', () => {
+		expect(compileCloze('{{c1::Canberra')).toEqual({
+			text: '{{c1::Canberra',
+			groups: [],
+			issues: ['Unclosed native cloze marker'],
+		});
+	});
+
+	test('keeps multiple native groups', () => {
+		expect(compileCloze('{{c1,3::Canberra}}')).toEqual({
+			text: '{{c1,3::Canberra}}',
+			groups: [1, 3],
+			issues: [],
+		});
+	});
+});
+
+describe('empty shorthand markers', () => {
+	test('reports an empty marker instead of compiling it', () => {
+		expect(compileCloze('a {} b')).toEqual({
+			text: 'a {} b',
+			groups: [],
+			issues: ['Empty cloze marker'],
+		});
+		expect(compileCloze('a {|hint} b')).toEqual({
+			text: 'a {|hint} b',
+			groups: [],
+			issues: ['Empty cloze marker'],
+		});
+	});
+});

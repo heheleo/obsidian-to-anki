@@ -145,11 +145,14 @@ Because the real v1 server is installed on the user's machine, the implementatio
 
 ```bash
 bun test
+bun run test:coverage
 bun run check
 bun run build
 bun run lint
 bun run check:read-only
 ```
+
+`test:coverage` enforces the thresholds in `bunfig.toml` (99% lines and functions) and also fails when an in-scope `src/` module never appears in the report, so a new file cannot escape the gate by not being imported by a test. Modules that need a live Obsidian app or the Svelte compiler (`src/main.ts`, `src/obsidian/**`, and the widget bindings) are excluded from the coverage denominator; `svelte-check`, the production build, and the scratch-vault smoke test cover them.
 
 `check:read-only` fails if source code calls a vault-mutating Obsidian API outside the single allowlisted UUID writer (`src/obsidian/uuid-writer.ts`).
 

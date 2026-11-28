@@ -1,0 +1,24 @@
+# Coverage gate. `bun run test:coverage` (and CI) fails when the unit-tested
+# core drops below the thresholds below.
+#
+# `src/obsidian/**`, `src/main.ts`, and the Svelte widget are glue code that
+# needs a live Obsidian app (or the Svelte compiler) to run, so they are
+# verified by `bun run check`, `bun run build`, and manual testing instead of
+# being counted here. `scripts/**` is a standalone repo check, not plugin code.
+[test]
+coverageReporter = ["text", "lcov"]
+coverageSkipTestFiles = true
+coverageThreshold = { lines = 0.99, functions = 0.99 }
+coveragePathIgnorePatterns = [
+  "scripts/**",
+  "tests/**",
+  "src/main.ts",
+  "src/obsidian/**",
+  "src/anki/types.ts",
+  "src/types.ts",
+  "src/svelte.d.ts",
+  "src/ui/CardWidget.svelte",
+  "src/ui/CardWidgetChild.ts",
+  "src/ui/register-card-processor.ts",
+  "version-bump.ts",
+]

@@ -157,3 +157,116 @@ describe('parseNoteFile', () => {
 		expect(result.fullyValid).toBe(false);
 	});
 });
+
+describe('frontmatter edge cases', () => {
+	test('reports invalid frontmatter YAML and falls back to defaults', async () => {
+		const text = ['---', 'anki: [', '---', '```anki', 'Front: x', 'Back: y', '```'].join('\n');
+		const result = await parseNoteFile(text, ctx);
+		expect(result.cards[0]?.deck).toBe('Default');
+		expect(result.issues[0]?.message).toContain('Invalid frontmatter');
+		expect(result.fullyValid).toBe(false);
+	});
+
+	test('reports invalid frontmatter tags', async () => {
+		const text = ['---', 'anki:', '  tags: [bad tag]', '---', '```anki', 'Front: x', 'Back: y', '```'].join('\n');
+		const result = await parseNoteFile(text, ctx);
+		expect(result.issues[0]?.message).toContain('whitespace');
+	});
+
+	test('ignores frontmatter without an anki map', async () => {
+		const text = ['---', 'title: Notes', '---', '```anki', 'Front: x', 'Back: y', '```'].join('\n');
+		const result = await parseNoteFile(text, ctx);
+		expect(result.cards[0]?.deck).toBe('Default');
+		expect(result.issues).toEqual([]);
+	});
+
+	test('ignores unclosed frontmatter', async () => {
+		const result = await parseNoteFile('---\nanki:\n  deck: X\n', ctx);
+		expect(result.issues).toEqual([]);
+	});
+});
+
+describe('block edge cases', () => {
+	test('reports an unclosed anki fence', async () => {
+		const result = await parseNoteFile('```anki\nFront: x\nBack: y\n', ctx);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('Unclosed anki code block');
+	});
+
+	test('reports a block that is not a mapping', async () => {
+		const result = await parseNoteFile('```anki\n- a\n- b\n```', ctx);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('YAML mapping');
+	});
+
+	test('applies a per-block deck override', async () => {
+		const result = await parseNoteFile(
+			'```anki\ndeck: Languages\nFront: x\nBack: y\n```',
+			ctx,
+		);
+		expect(result.cards[0]?.deck).toBe('Languages');
+	});
+
+	test('rejects invalid per-block tags', async () => {
+		const result = await parseNoteFile(
+			'```anki\ntags: [bad tag]\nFront: x\nBack: y\n```',
+			ctx,
+		);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('whitespace');
+	});
+
+	test('rejects a non-scalar field value', async () => {
+		const result = await parseNoteFile(
+			'```anki\nFront: [a, b]\nBack: y\n```',
+			ctx,
+		);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('must be a scalar');
+	});
+
+	test('uses string and numeric scalars', async () => {
+		const result = await parseNoteFile(
+			'```anki\nFront: 42\nBack: true\n```',
+			ctx,
+		);
+		expect(result.cards[0]?.fields).toEqual({ Front: '42', Back: 'true' });
+	});
+});
+
+describe('cloze edge cases', () => {
+	const clozeTypes = new Map(noteTypes);
+	clozeTypes.set('EmptyCloze', {
+		name: 'EmptyCloze',
+		kind: 'cloze',
+		fields: [],
+		clozeField: null,
+	});
+
+	test('reports a cloze note type with no usable field', async () => {
+		const result = await parseNoteFile(
+			'```anki\nmodel: EmptyCloze\n```',
+			{ ...ctx, noteTypes: clozeTypes },
+		);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('no cloze field');
+	});
+
+	test('reports cloze compile errors', async () => {
+		const result = await parseNoteFile(
+			"```anki\nmodel: Cloze\nText: '{outer {inner}}'\n```",
+			ctx,
+		);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('Nested');
+	});
+
+	test('reports a cloze field without markers', async () => {
+		const result = await parseNoteFile(
+			'```anki\nmodel: Cloze\nText: plain text\n```',
+			ctx,
+		);
+		expect(result.cards).toHaveLength(0);
+		expect(result.issues[0]?.message).toContain('no cloze markers');
+	});
+});
