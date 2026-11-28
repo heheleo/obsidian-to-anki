@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Writable } from 'svelte/store';
 	import type { CardStatus, ParsedCard } from '../types';
-	import { parseClozeDisplay } from './cloze-display';
+	import { clozePreview, parseClozeDisplay } from './cloze-display';
 
 	interface Props {
 		card: ParsedCard;
@@ -33,6 +33,7 @@
 	const clozeSegments = $derived(
 		card.kind === 'cloze' ? parseClozeDisplay(frontValue) : [],
 	);
+	const clozeMarkdown = $derived(clozePreview(clozeSegments, revealed));
 	const statusLabel = $derived(
 		$status === 'needsReview' ? 'needs review' : $status,
 	);
@@ -62,17 +63,7 @@
 
 	<div class="anki-card-body">
 		{#if card.kind === 'cloze'}
-			<div class="anki-card-field">
-				{#each clozeSegments as segment}
-					{#if segment.type === 'text'}
-						<span>{segment.text}</span>
-					{:else if revealed}
-						<span class="anki-cloze revealed">{segment.answer}</span>
-					{:else}
-						<span class="anki-cloze">[{segment.hint ?? '...'}]</span>
-					{/if}
-				{/each}
-			</div>
+			<div class="anki-card-field" use:markdownField={clozeMarkdown}></div>
 		{:else}
 			<div class="anki-card-field" use:markdownField={frontValue}></div>
 		{/if}

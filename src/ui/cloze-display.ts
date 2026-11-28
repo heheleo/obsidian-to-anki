@@ -36,3 +36,18 @@ export function parseClozeDisplay(compiled: string): ClozeSegment[] {
 
 	return segments;
 }
+
+export function clozePreview(
+	segments: ClozeSegment[],
+	revealed: boolean,
+): string {
+	return segments
+		.map((segment) =>
+			segment.type === 'text'
+				? segment.text
+				: revealed
+					? segment.answer
+					: `[${segment.hint ?? '...'}]`,
+		)
+		.join('');
+}

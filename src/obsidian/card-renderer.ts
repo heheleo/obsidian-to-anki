@@ -1,4 +1,9 @@
-import { Component, MarkdownRenderer, type App } from 'obsidian';
+import {
+	Component,
+	finishRenderMath,
+	MarkdownRenderer,
+	type App,
+} from 'obsidian';
 import { protectMath, restoreMath } from '../parser/math';
 
 export class CardRenderer {
@@ -21,6 +26,7 @@ export class CardRenderer {
 				sourcePath,
 				component,
 			);
+			await finishRenderMath();
 		} finally {
 			component.unload();
 		}
