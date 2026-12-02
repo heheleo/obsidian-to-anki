@@ -14,6 +14,7 @@ export function card(
 		deck: 'Default',
 		tags: [],
 		kind: 'normal',
+		clozeField: null,
 		fieldNames: ['Front', 'Back'],
 		fields: { Front: front, Back: 'back' },
 		sourceFields: { Front: front, Back: 'back' },

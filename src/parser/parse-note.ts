@@ -304,9 +304,12 @@ export async function parseNoteFile(
 		}
 		const sourceFields = { ...fields };
 
-		if (values.model.kind === 'cloze') {
-			const clozeField = resolveClozeField(values.model);
-			if (!clozeField || !values.model.fields.includes(clozeField)) {
+		const clozeField =
+			values.model.kind === 'cloze'
+				? resolveClozeField(values.model)
+				: null;
+		if (values.model.kind === 'cloze' && clozeField !== null) {
+			if (!values.model.fields.includes(clozeField)) {
 				issues.push({
 					file: ctx.sourcePath,
 					line: fence.lineStart,
@@ -345,6 +348,7 @@ export async function parseNoteFile(
 			deck: values.deck,
 			tags: values.tags,
 			kind: values.model.kind,
+			clozeField,
 			fieldNames: [...values.model.fields],
 			fields,
 			sourceFields,

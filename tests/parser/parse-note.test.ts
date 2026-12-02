@@ -36,6 +36,7 @@ describe('parseNoteFile', () => {
 			model: 'Basic',
 			deck: 'Default',
 			kind: 'normal',
+			clozeField: null,
 			fields: { Front: '猫', Back: 'cat' },
 			lineStart: 3,
 		});
@@ -74,6 +75,30 @@ describe('parseNoteFile', () => {
 			fields: {
 				Text: 'The capital is {{c1::Canberra}}.',
 				'Back Extra': '',
+			},
+		});
+	});
+
+	test('records the resolved cloze field when it is not first', async () => {
+		const backFirst = new Map(noteTypes);
+		backFirst.set('ClozeBackFirst', {
+			name: 'ClozeBackFirst',
+			kind: 'cloze',
+			fields: ['Back Extra', 'Text'],
+			clozeField: 'Text',
+		});
+		const result = await parseNoteFile(
+			'```anki\nmodel: ClozeBackFirst\nText: The capital is {Canberra}.\nBack Extra: extra\n```',
+			{ ...ctx, noteTypes: backFirst },
+		);
+
+		expect(result.issues).toEqual([]);
+		expect(result.cards[0]).toMatchObject({
+			kind: 'cloze',
+			clozeField: 'Text',
+			fields: {
+				Text: 'The capital is {{c1::Canberra}}.',
+				'Back Extra': 'extra',
 			},
 		});
 	});

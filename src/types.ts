@@ -77,6 +77,7 @@ export interface CardDraft {
 	deck: string;
 	tags: string[];
 	kind: NoteTypeKind;
+	clozeField: string | null;
 	fieldNames: string[];
 	fields: Record<string, string>;
 	sourceFields: Record<string, string>;

@@ -23,6 +23,64 @@ const MATH_DELIMITERS: Array<{ open: string; close: string }> = [
 	{ open: '\\[', close: '\\]' },
 ];
 
+function mathOpenAt(
+	source: string,
+	index: number,
+): { close: string; length: number } | null {
+	for (const delimiter of MATH_DELIMITERS) {
+		if (source.startsWith(delimiter.open, index)) {
+			return { close: delimiter.close, length: delimiter.open.length };
+		}
+	}
+	if (source[index] === '$' && source[index + 1] !== '$') {
+		return { close: '$', length: 1 };
+	}
+	return null;
+}
+
+function mathCloseLength(
+	source: string,
+	index: number,
+	close: string,
+): number {
+	if (close === '$') return source[index] === '$' ? 1 : -1;
+	if (close === '$$') return source.startsWith('$$', index) ? 2 : -1;
+	return source.startsWith(close, index) ? close.length : -1;
+}
+
+function hasClosingDelimiter(
+	source: string,
+	index: number,
+	close: string,
+): boolean {
+	return source.indexOf(close, index + close.length) !== -1;
+}
+
+function findSimpleMarkerEnd(
+	source: string,
+	start: number,
+): { end: number; nested: boolean } {
+	let depth = 1;
+	let nested = false;
+	for (let j = start + 1; j < source.length; j += 1) {
+		const char = source[j];
+		if (char === '\\') {
+			j += 1;
+			continue;
+		}
+		if (char === '{') {
+			depth += 1;
+			nested = true;
+			continue;
+		}
+		if (char === '}') {
+			depth -= 1;
+			if (depth === 0) return { end: j, nested };
+		}
+	}
+	return { end: -1, nested };
+}
+
 function unescape(value: string): string {
 	let result = '';
 	for (let i = 0; i < value.length; i += 1) {
@@ -41,15 +99,44 @@ function unescape(value: string): string {
 }
 
 function splitHint(content: string): { answer: string; hint: string | null } {
-	let escaped = false;
+	let close: string | null = null;
 	for (let i = 0; i < content.length; i += 1) {
 		const char = content[i];
-		if (escaped) {
-			escaped = false;
+		if (close !== null) {
+			if (close === '$') {
+				if (char === '\\') {
+					i += 1;
+					continue;
+				}
+				if (char === '$') close = null;
+				continue;
+			}
+			const length = mathCloseLength(content, i, close);
+			if (length > 0) {
+				close = null;
+				i += length - 1;
+			}
 			continue;
 		}
 		if (char === '\\') {
-			escaped = true;
+			const next = content[i + 1];
+			if (next === '(') {
+				close = '\\)';
+				i += 1;
+				continue;
+			}
+			if (next === '[') {
+				close = '\\]';
+				i += 1;
+				continue;
+			}
+			i += 1;
+			continue;
+		}
+		const math = mathOpenAt(content, i);
+		if (math && hasClosingDelimiter(content, i, math.close)) {
+			close = math.close;
+			i += math.length - 1;
 			continue;
 		}
 		if (char === '|') {
@@ -191,10 +278,44 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 			let depth = 1;
 			let end = -1;
 			let nested = false;
+			let close: string | null = null;
 			for (let j = i + 1; j < source.length; j += 1) {
 				const char = source[j];
+				if (close !== null) {
+					if (close === '$') {
+						if (char === '\\') {
+							j += 1;
+							continue;
+						}
+						if (char === '$') close = null;
+						continue;
+					}
+					const length = mathCloseLength(source, j, close);
+					if (length > 0) {
+						close = null;
+						j += length - 1;
+					}
+					continue;
+				}
 				if (char === '\\') {
+					const next = source[j + 1];
+					if (next === '(') {
+						close = '\\)';
+						j += 1;
+						continue;
+					}
+					if (next === '[') {
+						close = '\\]';
+						j += 1;
+						continue;
+					}
 					j += 1;
+					continue;
+				}
+				const math = mathOpenAt(source, j);
+				if (math) {
+					close = math.close;
+					j += math.length - 1;
 					continue;
 				}
 				if (char === '{') {
@@ -208,6 +329,14 @@ function scan(source: string): { parts: Part[]; issues: string[] } {
 						end = j;
 						break;
 					}
+				}
+			}
+
+			if (end === -1) {
+				const fallback = findSimpleMarkerEnd(source, start);
+				if (fallback.end !== -1) {
+					end = fallback.end;
+					nested = fallback.nested;
 				}
 			}
 

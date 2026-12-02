@@ -61,6 +61,55 @@ describe('compileCloze', () => {
 		});
 	});
 
+
+	test('allows math braces inside a cloze deletion', () => {
+		expect(compileCloze('The value is {$\\frac{1}{2}$}.')).toEqual({
+			text: 'The value is {{c1::$\\frac{1}{2}$}}.',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{$\\left|x\\right|$|absolute value}')).toEqual({
+			text: '{{c1::$\\left|x\\right|$::absolute value}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{\\(\\frac{1}{2}\\)}')).toEqual({
+			text: '{{c1::\\(\\frac{1}{2}\\)}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{2:$$\\frac{a}{b}$$}')).toEqual({
+			text: '{{c2::$$\\frac{a}{b}$$}}',
+			groups: [2],
+			issues: [],
+		});
+		expect(compileCloze('{I paid $5}')).toEqual({
+			text: '{{c1::I paid $5}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{I paid $5|money}')).toEqual({
+			text: '{{c1::I paid $5::money}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{\\[\\frac{1}{2}\\]}')).toEqual({
+			text: '{{c1::\\[\\frac{1}{2}\\]}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{I paid $5 \\{escaped\\}}')).toEqual({
+			text: '{{c1::I paid $5 {escaped}}}',
+			groups: [1],
+			issues: [],
+		});
+		expect(compileCloze('{I paid $5 {inner}}')).toEqual({
+			text: '{I paid $5 {inner}}',
+			groups: [],
+			issues: ['Nested cloze shorthand is not supported'],
+		});
+	});
+
 	test('honors escaped braces and pipes', () => {
 		expect(compileCloze('\\{literal\\} {Canberra\\|city}')).toEqual({
 			text: '{literal} {{c1::Canberra|city}}',
