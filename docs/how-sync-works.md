@@ -421,12 +421,14 @@ If execution fails before this point, the file index is not advanced, so the nex
 
 ## The report
 
-`src/obsidian/sync-service.ts` keeps `lastResult`. After a sync, `commands.ts` shows a Notice summary and opens the report. **Show last sync report** reopens the last one. The report lists:
+`src/obsidian/sync-service.ts` keeps `lastResult`, `lastDurationMs`, and a `SyncProgress` store. A command sync opens the progress dialog, then the report; **Show last sync report** reopens the stored report. `src/sync/report-view.ts` turns the result and card state into a view model, and the report shows:
 
-- created, updated, skipped, and failed counts,
-- orphaned and needs-review counts,
-- errors and ambiguities,
-- a **Retry anyway** button for each `needsReview` card.
+- a clean summary with created, updated, unchanged, and failed counts,
+- an attention list grouped by cause (connection, validation, conflict, note-type change, unsupported capability, unknown outcome, ambiguous),
+- per-card **Retry**, **Retry anyway**, **Edit card**, **Open Anki**, and **Open note** actions as appropriate,
+- a per-card details list, capped at 50 rows.
+
+If the sync throws before producing a result, the failure dialog shows either the Anki-offline recovery steps or the raw error. Retrying from the dialog is run-scoped: it only re-syncs the failed cards' files. The **Retry failed cards** command remains vault-wide.
 
 ## Examples
 
@@ -525,10 +527,11 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 | `src/obsidian/sync-service.ts` | Orchestration: metadata, file selection, parse, fresh-ID assignment, match, plan, HTML fields, execute, persist, report, reset. |
 | `src/obsidian/uuid-writer.ts` | Inserts UUID comments. |
 | `src/obsidian/card-renderer.ts` | Renders Markdown to an element or HTML. |
-| `src/obsidian/card-editor-modal.ts` | Field editor with a live Markdown/LaTeX preview. |
+| `src/obsidian/card-editor-modal.ts` | Hosts the split/focus field editor with a live whole-card preview and a dirty-close guard. |
 | `src/obsidian/block-writer.ts` | Writes a validated card block body through the open editor or `vault.process`. |
 | `src/obsidian/orphan-cleanup.ts` | Lists orphaned notes, confirms deletion, deletes by note ID. |
-| `src/obsidian/report-modal.ts` | Sync report and orphan-cleanup modals. |
+| `src/obsidian/report-modal.ts` | Sync report, failure, and orphan-cleanup modals. |
+| `src/obsidian/sync-progress-modal.ts` | Hosts the running-sync progress dialog. |
 | `src/obsidian/reset-modal.ts` | Confirmation for **Reset card index**. |
 | `src/obsidian/settings-tab.ts` | Declarative settings definitions and persistence. |
 | `src/obsidian/commands.ts` | Commands and ribbon icon. |
@@ -537,10 +540,17 @@ A write may have reached Anki before the timeout. The card becomes `needsReview`
 
 | File | Responsibility |
 | --- | --- |
-| `src/ui/CardWidget.svelte` | The inline card: status, tags, fields, cloze reveal, **Sync note** and **Open in Anki**. |
-| `src/ui/CardWidgetChild.ts` | Mounts the widget and keeps its status store up to date. |
-| `src/ui/register-card-processor.ts` | Registers the `anki` processor, parses the block, resolves its state, mounts the widget. |
+| `src/ui/CardWidget.svelte` | Inline card: status rail, tags, basic/cloze reveal, inline retry, compact row. |
+| `src/ui/CardWidgetChild.ts` | Mounts the widget and keeps status, compact, note ID, timestamp, and error stores current. |
+| `src/ui/register-card-processor.ts` | Registers the `anki` processor, resolves the block snapshot, mounts the widget. |
 | `src/ui/cloze-display.ts` | Turns `{{cN::...}}` text into display segments. |
+| `src/ui/cloze-render.ts` | Builds tokenized cloze Markdown; `cloze-dom.ts` paints blanks and answers. |
+| `src/ui/editor/CardEditor.svelte` | Split/focus editor with dirty guard, validation, and live card preview. |
+| `src/ui/editor/editor-model.ts` | Pure dirty and cloze validation helpers. |
+| `src/ui/report/SyncReport.svelte` | Clean and grouped-attention result dialog. |
+| `src/ui/report/SyncFailure.svelte` | Offline/generic sync failure dialog. |
+| `src/ui/progress/SyncProgress.svelte` | Running-sync progress dialog. |
+| `src/ui/common/Icon.svelte` | Inline icon set. |
 
 ### Utilities and scripts
 
@@ -604,7 +614,7 @@ noteId exists and current hash ≠ synced hash → modified
 1. Check the block itself: valid model, deck, fields, and frontmatter.
 2. Check the inline card header: does it show the model and deck you expect?
 3. Run **Test Anki connection**. It should report AnkiConnect v1.
-4. Open the sync report. Errors and needs-review cards are listed there.
+4. Open the sync report. Errors are grouped by cause; needs-review cards show the duplicate warning.
 5. Turn on **Debug logging** to log requests and transport errors with `[obsidian-to-anki]`.
 6. Inspect `data.json`: `files[path].mtime/size`, plus `cards[id].model`, `noteId`, and `status`.
 7. Use **Reset card index** rather than deleting `data.json`; it keeps settings but still means new Anki notes.
