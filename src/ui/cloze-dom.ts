@@ -39,7 +39,9 @@ function needsAnswerRender(answer: string): boolean {
 }
 
 function blankText(token: ClozeToken): string {
-	return token.hint ? `[${token.hint}]` : '';
+	// An empty inline-block collapses to zero height, which leaves only the
+	// bottom border visible. A non-breaking space gives the blank its line box.
+	return token.hint ? `[${token.hint}]` : '\u00a0';
 }
 
 function paintHidden(record: PaintedCloze): void {

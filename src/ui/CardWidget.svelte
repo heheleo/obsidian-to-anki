@@ -168,9 +168,10 @@
 			if (!contentChanged && !revealChanged) return;
 			lastRequested = next.revealed;
 
-			// The private-use tokens must never paint; hide the field until the
-			// Markdown render and answer painting have both finished.
-			node.style.visibility = 'hidden';
+			// The private-use tokens must never paint; hide the field only while
+			// its Markdown is being replaced. A reveal-only update keeps the
+			// existing field visible.
+			if (contentChanged) node.style.visibility = 'hidden';
 			try {
 				if (contentChanged) {
 					await renderMarkdown(node, next.markdown);

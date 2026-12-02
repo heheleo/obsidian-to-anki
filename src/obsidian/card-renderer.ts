@@ -1,9 +1,4 @@
-import {
-	Component,
-	finishRenderMath,
-	MarkdownRenderer,
-	type App,
-} from 'obsidian';
+import { Component, MarkdownRenderer, type App } from 'obsidian';
 import { protectMath, restoreMath } from '../parser/math';
 
 export class CardRenderer {
@@ -26,7 +21,12 @@ export class CardRenderer {
 				sourcePath,
 				component,
 			);
-			await finishRenderMath();
+			// Do not call finishRenderMath() here. It flushes the MathJax
+			// stylesheet, and its promise never settles when MathJax has not
+			// loaded yet. MarkdownRenderer loads MathJax itself when the
+			// content contains math, so waiting on it here only stalls callers
+			// such as the cloze widget, which hides its content until the
+			// render resolves.
 		} finally {
 			component.unload();
 		}
