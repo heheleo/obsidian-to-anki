@@ -1,0 +1,2774 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Anki cards — UI explorations</title>
+<style>
+	/* ---------------------------------------------------------------
+	   Theme tokens. Mockups use the same shape of variables Obsidian
+	   exposes, so these could translate to styles.css / components.
+	---------------------------------------------------------------- */
+	:root {
+		color-scheme: dark;
+		--font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+		--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+		--page-bg: #0d0d10;
+		--panel: #151519;
+		--panel-2: #1a1a1f;
+		--note-bg: #1e1e1e;
+		--surface: #262626;
+		--surface-2: #2e2e33;
+		--topbar-bg: rgba(13, 13, 16, 0.78);
+
+		--border: rgba(255, 255, 255, 0.09);
+		--border-strong: rgba(255, 255, 255, 0.17);
+		--dot: rgba(255, 255, 255, 0.05);
+
+		--text: #e9e7e4;
+		--text-dim: #a5a2a0;
+		--text-faint: #7b7873;
+
+		--accent: #b7a1ff;
+		--accent-strong: #7c5cf0;
+		--accent-ink: #ffffff;
+		--accent-soft: rgba(124, 92, 240, 0.16);
+
+		--green: #72d99b;
+		--green-soft: rgba(114, 217, 155, 0.13);
+		--red: #f27b7e;
+		--red-soft: rgba(242, 123, 126, 0.13);
+		--amber: #e9b96b;
+		--amber-soft: rgba(233, 185, 107, 0.13);
+		--blue: #82bdf5;
+		--blue-soft: rgba(130, 189, 245, 0.12);
+
+		--radius-sm: 6px;
+		--radius: 10px;
+		--radius-lg: 16px;
+		--shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 44px rgba(0, 0, 0, 0.38);
+		--shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25);
+	}
+
+	html[data-theme="light"] {
+		color-scheme: light;
+		--page-bg: #f3f3f6;
+		--panel: #fcfcfd;
+		--panel-2: #f4f3f7;
+		--note-bg: #ffffff;
+		--surface: #f7f7f9;
+		--surface-2: #ececf1;
+		--topbar-bg: rgba(243, 243, 246, 0.82);
+
+		--border: rgba(22, 22, 32, 0.10);
+		--border-strong: rgba(22, 22, 32, 0.19);
+		--dot: rgba(22, 22, 32, 0.07);
+
+		--text: #222228;
+		--text-dim: #5d5d69;
+		--text-faint: #8a8a96;
+
+		--accent: #6b49dd;
+		--accent-strong: #6b49dd;
+		--accent-ink: #ffffff;
+		--accent-soft: rgba(107, 73, 221, 0.10);
+
+		--green: #1c8450;
+		--green-soft: rgba(28, 132, 80, 0.10);
+		--red: #bf3b30;
+		--red-soft: rgba(191, 59, 48, 0.09);
+		--amber: #96630f;
+		--amber-soft: rgba(150, 99, 15, 0.11);
+		--blue: #2b6ca8;
+		--blue-soft: rgba(43, 108, 168, 0.10);
+
+		--shadow: 0 1px 2px rgba(22, 22, 32, 0.06), 0 18px 44px rgba(22, 22, 32, 0.10);
+	}
+
+	* { box-sizing: border-box; }
+	[hidden] { display: none !important; }
+
+	html { scroll-behavior: smooth; }
+
+	body {
+		margin: 0;
+		background: var(--page-bg);
+		background-image:
+			radial-gradient(1100px 560px at 18% -8%, var(--accent-soft), transparent 62%),
+			radial-gradient(900px 480px at 100% 0%, var(--blue-soft), transparent 58%);
+		background-attachment: fixed;
+		color: var(--text);
+		font-family: var(--font-ui);
+		font-size: 15px;
+		line-height: 1.55;
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+
+	button, textarea { font-family: inherit; }
+	button { -webkit-tap-highlight-color: transparent; }
+
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	::selection { background: var(--accent-soft); }
+
+	.icon {
+		width: 15px;
+		height: 15px;
+		flex: 0 0 auto;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.9;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.icon--sm { width: 13px; height: 13px; }
+	.icon--lg { width: 22px; height: 22px; }
+
+	/* ---------------------------------------------------------------- */
+	/* Page chrome                                                       */
+	/* ---------------------------------------------------------------- */
+	.topbar {
+		position: sticky;
+		top: 0;
+		z-index: 60;
+		display: flex;
+		align-items: center;
+		gap: 22px;
+		padding: 12px clamp(16px, 4vw, 48px);
+		background: var(--topbar-bg);
+		backdrop-filter: blur(18px) saturate(140%);
+		-webkit-backdrop-filter: blur(18px) saturate(140%);
+		border-bottom: 1px solid var(--border);
+	}
+
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 11px;
+		min-width: 0;
+	}
+
+	.brand-mark {
+		width: 32px;
+		height: 32px;
+		border-radius: 9px;
+		display: grid;
+		place-items: center;
+		font-weight: 700;
+		font-size: 14px;
+		color: #fff;
+		background: linear-gradient(140deg, #8c6bff, #5a3fd6);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 14px rgba(90, 63, 214, 0.35);
+	}
+
+	.brand-copy { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+	.brand-copy strong { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+	.brand-copy span { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
+
+	.topnav {
+		display: flex;
+		gap: 2px;
+		margin-left: auto;
+	}
+
+	.topnav a {
+		color: var(--text-dim);
+		text-decoration: none;
+		font-size: 12.5px;
+		padding: 6px 10px;
+		border-radius: 7px;
+		transition: background 0.15s ease, color 0.15s ease;
+	}
+	.topnav a:hover { color: var(--text); background: var(--surface); }
+	.topnav a.is-active { color: var(--text); background: var(--surface); }
+
+	.theme-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 7px 11px;
+		border-radius: 8px;
+		border: 1px solid var(--border);
+		background: var(--panel);
+		color: var(--text-dim);
+		font-size: 12px;
+		cursor: pointer;
+		transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+	}
+	.theme-toggle:hover { color: var(--text); border-color: var(--border-strong); }
+	html[data-theme="dark"] .icon-moon { display: none; }
+	html[data-theme="light"] .icon-sun { display: none; }
+
+	/* ---------------------------------------------------------------- */
+	/* Hero                                                              */
+	/* ---------------------------------------------------------------- */
+	.hero {
+		max-width: 1240px;
+		margin: 0 auto;
+		padding: clamp(44px, 7vw, 90px) 0 18px;
+	}
+
+	.eyebrow {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 10.5px;
+		font-weight: 600;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		color: var(--accent);
+		margin: 0;
+	}
+
+	.eyebrow::before {
+		content: "";
+		width: 18px;
+		height: 1px;
+		background: currentColor;
+		opacity: 0.6;
+	}
+
+	.hero h1 {
+		margin: 16px 0 18px;
+		font-size: clamp(36px, 5.6vw, 60px);
+		line-height: 1.02;
+		letter-spacing: -0.035em;
+		font-weight: 650;
+		max-width: 16ch;
+	}
+
+	.hero h1 em {
+		font-style: normal;
+		background: linear-gradient(105deg, var(--accent) 10%, var(--blue) 90%);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+
+	.hero-lede {
+		max-width: 660px;
+		margin: 0 0 26px;
+		color: var(--text-dim);
+		font-size: 16.5px;
+		line-height: 1.65;
+	}
+
+	.hero-lede code,
+	.prose code {
+		font-family: var(--font-mono);
+		font-size: 0.86em;
+		background: var(--panel-2);
+		border: 1px solid var(--border);
+		padding: 1px 5px;
+		border-radius: 4px;
+		color: var(--text);
+	}
+
+	.meta-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 11.5px;
+		color: var(--text-dim);
+		border: 1px solid var(--border);
+		background: var(--panel);
+		padding: 5px 10px;
+		border-radius: 999px;
+	}
+	.chip .dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--green);
+		box-shadow: 0 0 0 3px var(--green-soft);
+	}
+
+	.principles {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0;
+		border-top: 1px solid var(--border);
+		border-bottom: 1px solid var(--border);
+		margin: clamp(40px, 6vw, 70px) 0 0;
+	}
+
+	.principle { padding: 20px 22px 22px; border-left: 1px solid var(--border); }
+	.principle:first-child { border-left: 0; padding-left: 0; }
+	.principle span {
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		color: var(--accent);
+		letter-spacing: 0.04em;
+	}
+	.principle h3 { margin: 8px 0 5px; font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
+	.principle p { margin: 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.55; }
+
+	/* ---------------------------------------------------------------- */
+	/* Sections and variant panels                                       */
+	/* ---------------------------------------------------------------- */
+	main { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+
+	.block {
+		padding: clamp(56px, 8vw, 92px) 0 0;
+		scroll-margin-top: 78px;
+	}
+
+	.block-head { max-width: 760px; }
+	.block-head h2 {
+		margin: 14px 0 12px;
+		font-size: clamp(26px, 3.4vw, 36px);
+		line-height: 1.15;
+		letter-spacing: -0.025em;
+		font-weight: 620;
+	}
+	.block-head p {
+		margin: 0;
+		color: var(--text-dim);
+		font-size: 15px;
+		line-height: 1.65;
+		max-width: 680px;
+	}
+
+	.variant-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 16px;
+		margin-top: 28px;
+		align-items: start;
+	}
+
+	.variant-grid--stack { grid-template-columns: 1fr; gap: 22px; }
+
+	.variant {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		background: var(--panel);
+		overflow: hidden;
+		box-shadow: var(--shadow-soft);
+	}
+
+	.variant-head {
+		padding: 17px 18px 15px;
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.variant-kicker { display: flex; align-items: center; gap: 9px; }
+
+	.variant-id {
+		width: 23px;
+		height: 23px;
+		border-radius: 7px;
+		display: grid;
+		place-items: center;
+		font-size: 10.5px;
+		font-weight: 700;
+		color: var(--accent);
+		background: var(--accent-soft);
+		border: 1px solid rgba(124, 92, 240, 0.25);
+		flex: 0 0 auto;
+	}
+
+	.variant-head h3 { margin: 0; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+	.variant-head p { margin: 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.55; }
+
+	.variant-tag {
+		margin-left: auto;
+		font-size: 9.5px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--green);
+		background: var(--green-soft);
+		padding: 2px 6px;
+		border-radius: 4px;
+	}
+
+	.variant-body {
+		flex: 1;
+		padding: 18px;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-start;
+		background-color: var(--panel-2);
+		background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0);
+		background-size: 15px 15px;
+	}
+
+	.variant--wide .variant-body {
+		padding: 26px;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.variant--wide .demo-wrap { width: 100%; max-width: 840px; }
+	.demo-wrap--sync { max-width: 660px; margin-inline: auto; }
+	.demo-wrap--sync .sync-modal { max-width: none; margin: 0; }
+
+	/* ---------------------------------------------------------------- */
+	/* Note surface (context for the inline cards)                        */
+	/* ---------------------------------------------------------------- */
+	.note-surface {
+		background: var(--note-bg);
+		border: 1px solid var(--border);
+		border-radius: 12px;
+		padding: 15px;
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+	}
+
+	.note-title {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 11.5px;
+		font-weight: 550;
+		color: var(--text-faint);
+		margin-bottom: 6px;
+	}
+	.note-title svg { opacity: 0.7; }
+	.note-line {
+		margin: 0 0 14px;
+		font-size: 12.5px;
+		color: var(--text-faint);
+		line-height: 1.55;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Shared card pieces                                                */
+	/* ---------------------------------------------------------------- */
+	.anki-card {
+		position: relative;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 11px;
+		padding: 13px 14px 12px;
+		font-size: 13.5px;
+		transition: border-color 0.18s ease, box-shadow 0.18s ease;
+	}
+
+	.card-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.card-meta {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		font-size: 11.5px;
+		color: var(--text-faint);
+	}
+	.card-meta .model { color: var(--text-dim); font-weight: 550; }
+	.card-meta .crumb { opacity: 0.5; }
+	.card-meta .deck { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+	.status {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 7px;
+		border-radius: 999px;
+		font-size: 10px;
+		font-weight: 600;
+		letter-spacing: 0.015em;
+		white-space: nowrap;
+	}
+	.status .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+	.status--synced { color: var(--green); background: var(--green-soft); }
+	.status--modified { color: var(--amber); background: var(--amber-soft); }
+	.status--new { color: var(--blue); background: var(--blue-soft); }
+	.status--error { color: var(--red); background: var(--red-soft); }
+	.status--review { color: var(--amber); background: var(--amber-soft); }
+
+	.tag-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+	.tag {
+		font-size: 10px;
+		color: var(--text-dim);
+		background: var(--surface-2);
+		border: 1px solid var(--border);
+		padding: 0 5px;
+		border-radius: 4px;
+		line-height: 1.6;
+	}
+
+	.front-text {
+		margin: 14px 0;
+		font-size: 19px;
+		line-height: 1.45;
+		font-weight: 500;
+		letter-spacing: -0.012em;
+		word-break: break-word;
+	}
+
+	.field-label {
+		display: block;
+		font-size: 9.5px;
+		font-weight: 600;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+		margin-bottom: 3px;
+	}
+
+	.card-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-top: 13px;
+		padding-top: 10px;
+		border-top: 1px solid var(--border);
+	}
+
+	.synced-at {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		font-size: 10.5px;
+		color: var(--text-faint);
+		white-space: nowrap;
+	}
+
+	/* Buttons */
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 6px 10px;
+		border-radius: 7px;
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--text-dim);
+		font-size: 12px;
+		font-weight: 500;
+		line-height: 1.4;
+		cursor: pointer;
+		transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+		white-space: nowrap;
+	}
+	.btn:hover { background: var(--surface-2); color: var(--text); }
+	.btn:active { transform: translateY(0.5px); }
+	.btn:disabled { opacity: 0.42; cursor: not-allowed; transform: none; }
+	.btn:disabled:hover { background: transparent; color: var(--text-dim); }
+
+	.btn--sm { font-size: 11px; padding: 4px 8px; border-radius: 6px; }
+	.btn--ghost { border-color: var(--border); background: var(--panel); }
+	.btn--ghost:hover { border-color: var(--border-strong); background: var(--surface); }
+	.btn--quiet { color: var(--text-faint); }
+	.btn--primary {
+		background: var(--accent-strong);
+		color: var(--accent-ink);
+		border-color: transparent;
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 10px rgba(70, 46, 180, 0.28);
+	}
+	.btn--primary:hover { background: var(--accent); color: var(--accent-ink); }
+	.btn--danger { color: var(--red); }
+	.btn--danger:hover { background: var(--red-soft); color: var(--red); }
+
+	.btn kbd {
+		font-family: var(--font-ui);
+		font-size: 9.5px;
+		border: 1px solid rgba(255, 255, 255, 0.28);
+		border-radius: 4px;
+		padding: 0 4px;
+		line-height: 1.5;
+		opacity: 0.85;
+	}
+
+	.icon-btn {
+		width: 25px;
+		height: 25px;
+		display: grid;
+		place-items: center;
+		border: 0;
+		background: transparent;
+		color: var(--text-faint);
+		border-radius: 6px;
+		cursor: pointer;
+		transition: background 0.14s ease, color 0.14s ease;
+	}
+	.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 7px;
+		border-radius: 999px;
+		font-size: 10px;
+		font-weight: 600;
+	}
+	.pill--dirty { color: var(--amber); background: var(--amber-soft); }
+	.pill--dirty .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+	/* Cloze rendering */
+	.cloze {
+		background: var(--accent-soft);
+		color: var(--accent);
+		border-radius: 3px;
+		padding: 0 3px;
+	}
+	.cloze-blank {
+		display: inline-block;
+		width: 3.4em;
+		height: 0.95em;
+		margin: 0 2px;
+		border-radius: 3px;
+		background: var(--surface-2);
+		border-bottom: 2px solid var(--accent);
+		vertical-align: -0.08em;
+	}
+	.cloze-answer {
+		color: var(--green);
+		background: var(--green-soft);
+		border-radius: 3px;
+		padding: 0 3px;
+		box-shadow: inset 0 -1px 0 rgba(114, 217, 155, 0.4);
+	}
+	html[data-theme="light"] .cloze-answer { box-shadow: inset 0 -1px 0 rgba(28, 132, 80, 0.35); }
+	.placeholder { color: var(--text-faint); font-style: italic; }
+
+	/* ---------------------------------------------------------------- */
+	/* Preview A — status-first                                          */
+	/* ---------------------------------------------------------------- */
+	.anki-card--a { border-left: 2px solid var(--green); }
+	.anki-card--a.is-modified { border-left-color: var(--amber); }
+	.anki-card--a.is-error { border-left-color: var(--red); }
+
+	.answer {
+		margin-top: 11px;
+		padding-top: 10px;
+		border-top: 1px dashed var(--border-strong);
+		animation: answer-in 0.18s ease both;
+	}
+	@keyframes answer-in {
+		from { opacity: 0; transform: translateY(-2px); }
+		to { opacity: 1; transform: none; }
+	}
+	.answer .field-label { margin-top: 2px; }
+	.answer p { margin: 0; font-size: 13.5px; color: var(--text-dim); line-height: 1.5; }
+
+	.reveal-row { margin: 10px 0 0; }
+	.reveal-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		border: 1px solid var(--border);
+		background: transparent;
+		color: var(--text-dim);
+		font-size: 11.5px;
+		font-weight: 500;
+		padding: 5px 9px;
+		border-radius: 7px;
+		cursor: pointer;
+		transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+	}
+	.reveal-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+	.reveal-btn .chev { transition: transform 0.18s ease; }
+	.is-revealed .reveal-btn .chev { transform: rotate(180deg); }
+
+	.card-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+
+	/* ---------------------------------------------------------------- */
+	/* Preview B — answer-first                                          */
+	/* ---------------------------------------------------------------- */
+	.anki-card--b {
+		padding: 16px;
+		background: linear-gradient(180deg, var(--surface), var(--panel-2));
+		border-radius: 12px;
+	}
+	.anki-card--b .front-text { font-size: 19.5px; margin: 15px 0 17px; }
+	.anki-card--b .cloze-blank { width: 3.8em; }
+	.anki-card--b .front-text .cloze-answer { display: none; }
+	.anki-card--b.is-revealed .front-text .cloze-answer { display: inline; }
+	.anki-card--b.is-revealed .front-text .cloze-blank { display: none; }
+
+	.reveal-bar {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		width: 100%;
+		padding: 9px 12px;
+		border: 1px dashed var(--border-strong);
+		border-radius: 8px;
+		background: transparent;
+		color: var(--text-dim);
+		font-size: 12px;
+		font-weight: 500;
+		cursor: pointer;
+		transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+	}
+	.reveal-bar:hover { background: var(--surface-2); color: var(--text); border-style: solid; }
+	.anki-card--b.is-revealed .reveal-bar { border-style: solid; border-color: var(--border); background: var(--surface-2); }
+
+	.reveal-hint {
+		margin-left: auto;
+		font-size: 9.5px;
+		color: var(--text-faint);
+		border: 1px solid var(--border);
+		padding: 0 4px;
+		border-radius: 4px;
+	}
+
+	.anki-card--b .answer { border-top-style: solid; margin-top: 14px; padding-top: 12px; }
+	.anki-card--b .answer p { color: var(--text-dim); }
+	.cloze-count {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		font-size: 10.5px;
+		color: var(--text-faint);
+		margin-top: 10px;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Preview C — compact                                               */
+	/* ---------------------------------------------------------------- */
+	.compact-card {
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		overflow: hidden;
+		transition: border-color 0.18s ease;
+	}
+	.compact-card:hover { border-color: var(--border-strong); }
+	.compact-card.is-error { border-color: rgba(242, 123, 126, 0.34); }
+
+	.compact-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px; }
+	.compact-chevron {
+		width: 22px;
+		height: 22px;
+		display: grid;
+		place-items: center;
+		border: 0;
+		background: transparent;
+		color: var(--text-faint);
+		border-radius: 5px;
+		cursor: pointer;
+		flex: 0 0 auto;
+	}
+	.compact-chevron:hover { background: var(--surface-2); color: var(--text); }
+	.compact-chevron svg { transition: transform 0.18s ease; }
+	.compact-card.is-open .compact-chevron svg { transform: rotate(180deg); }
+
+	.compact-preview {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12.5px;
+		color: var(--text);
+	}
+	.compact-meta { font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
+	.compact-actions { display: inline-flex; gap: 2px; opacity: 0; transition: opacity 0.15s ease; }
+	.compact-card:hover .compact-actions,
+	.compact-card:focus-within .compact-actions,
+	.compact-card.is-open .compact-actions { opacity: 1; }
+
+	.compact-body {
+		display: none;
+		padding: 2px 12px 13px 39px;
+		border-top: 1px solid var(--border);
+	}
+	.compact-card.is-open .compact-body { display: block; }
+	.compact-card.is-open .compact-head { background: var(--surface); }
+	.compact-body .front-text { font-size: 16px; margin: 11px 0 8px; }
+	.compact-body .field-label { margin-top: 9px; }
+
+	.inline-error {
+		display: flex;
+		align-items: flex-start;
+		gap: 7px;
+		margin: 9px 0 0;
+		padding: 7px 9px;
+		border-radius: 7px;
+		background: var(--red-soft);
+		color: var(--red);
+		font-size: 11.5px;
+		line-height: 1.5;
+	}
+	.inline-error .icon { margin-top: 1px; }
+	.inline-error .fix-row { display: flex; gap: 6px; margin-top: 6px; }
+	.inline-error .fix-row .btn { padding: 3px 7px; font-size: 10.5px; color: var(--red); border-color: rgba(242, 123, 126, 0.35); }
+	.inline-error .fix-row .btn:hover { background: rgba(242, 123, 126, 0.1); }
+
+	/* ---------------------------------------------------------------- */
+	/* Modal chrome                                                      */
+	/* ---------------------------------------------------------------- */
+	.modal {
+		width: 100%;
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
+		border-radius: 13px;
+		box-shadow: var(--shadow);
+		overflow: hidden;
+		text-align: left;
+	}
+
+	.modal-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 14px;
+		padding: 15px 18px;
+		border-bottom: 1px solid var(--border);
+		background: linear-gradient(180deg, var(--surface), var(--panel));
+	}
+	.modal-head h3 { margin: 3px 0 2px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.012em; }
+	.modal-sub {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 11px;
+		color: var(--text-faint);
+	}
+	.modal-sub .sep { opacity: 0.5; }
+
+	.modal-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 12px 18px;
+		border-top: 1px solid var(--border);
+		background: var(--panel-2);
+	}
+	.foot-note { font-size: 10.5px; color: var(--text-faint); line-height: 1.4; }
+	.foot-actions { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+
+	/* ---------------------------------------------------------------- */
+	/* Editor A — split pane                                             */
+	/* ---------------------------------------------------------------- */
+	.editor-split { display: grid; grid-template-columns: 1.06fr 0.94fr; }
+
+	.editor-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 16px 18px 18px;
+		min-width: 0;
+	}
+
+	.field label, .field-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		font-size: 11.5px;
+		font-weight: 550;
+		color: var(--text-dim);
+		margin-bottom: 5px;
+	}
+	.field-head .count { font-size: 10px; font-weight: 400; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+	textarea {
+		display: block;
+		width: 100%;
+		min-height: 84px;
+		resize: vertical;
+		padding: 9px 11px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--note-bg);
+		color: var(--text);
+		font-size: 13.5px;
+		line-height: 1.55;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	}
+	textarea:hover { border-color: var(--border-strong); }
+	textarea:focus {
+		outline: none;
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px var(--accent-soft);
+	}
+
+	.field-hint { margin: -2px 0 0; font-size: 10px; color: var(--text-faint); }
+
+	.editor-preview {
+		display: flex;
+		flex-direction: column;
+		gap: 9px;
+		padding: 16px 18px 18px;
+		background: var(--note-bg);
+		border-left: 1px solid var(--border);
+		min-width: 0;
+	}
+	.preview-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.preview-label {
+		font-size: 9.5px;
+		font-weight: 600;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+	}
+
+	.seg {
+		display: inline-flex;
+		padding: 2px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 7px;
+	}
+	.seg button {
+		border: 0;
+		background: transparent;
+		color: var(--text-faint);
+		font-size: 10.5px;
+		font-weight: 500;
+		padding: 3px 8px;
+		border-radius: 5px;
+		cursor: pointer;
+	}
+	.seg button:hover { color: var(--text); }
+	.seg button.is-active { background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-soft); }
+
+	.mini-card {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+		min-height: 148px;
+		padding: 12px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 9px;
+	}
+	.mini-meta {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		font-size: 9.5px;
+		color: var(--text-faint);
+	}
+	.mini-body {
+		flex: 1;
+		font-size: 16.5px;
+		line-height: 1.45;
+		font-weight: 500;
+		letter-spacing: -0.01em;
+		word-break: break-word;
+	}
+	.mini-back {
+		padding-top: 7px;
+		border-top: 1px dashed var(--border-strong);
+		font-size: 11.5px;
+		color: var(--text-dim);
+		line-height: 1.5;
+		animation: answer-in 0.16s ease both;
+	}
+	.preview-note { margin: 0; font-size: 9.5px; color: var(--text-faint); line-height: 1.45; }
+
+	/* ---------------------------------------------------------------- */
+	/* Editor B — focus mode                                             */
+	/* ---------------------------------------------------------------- */
+	.field-tabs {
+		display: flex;
+		align-items: center;
+		gap: 3px;
+		padding: 9px 14px 0;
+		border-bottom: 1px solid var(--border);
+		background: var(--panel);
+	}
+	.field-tab {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 9px 8px;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		background: transparent;
+		color: var(--text-faint);
+		font-size: 12px;
+		font-weight: 550;
+		cursor: pointer;
+	}
+	.field-tab:hover { color: var(--text-dim); }
+	.field-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
+	.field-tab .edit-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--amber);
+		display: none;
+	}
+	.field-tab.is-dirty .edit-dot { display: inline-block; }
+	.field-tab .error-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--red);
+		display: none;
+	}
+	.field-tab.has-error { color: var(--red); }
+	.field-tab.has-error .edit-dot { display: none; }
+	.field-tab.has-error .error-dot { display: inline-block; }
+	.field-tab .tab-hint { font-size: 9.5px; color: var(--text-faint); font-weight: 400; }
+
+	.focus-body { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px 15px; }
+	.focus-body textarea { min-height: 104px; font-size: 14px; line-height: 1.6; }
+	.editor-meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		font-size: 10px;
+		color: var(--text-faint);
+	}
+	.editor-meta code {
+		font-family: var(--font-mono);
+		font-size: 9.5px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		padding: 0 4px;
+		border-radius: 3px;
+	}
+	.field-error {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 0;
+		font-size: 10.5px;
+		color: var(--red);
+		line-height: 1.4;
+	}
+
+	.card-strip {
+		padding: 12px 18px 16px;
+		border-top: 1px solid var(--border);
+		background: var(--note-bg);
+	}
+	.strip-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+	.strip-head .preview-label { font-size: 9px; }
+	.mini-card--wide { min-height: 0; gap: 6px; }
+	.mini-card--wide .mini-body { font-size: 15.5px; }
+	.mini-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-top: 2px;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Sync report                                                       */
+	/* ---------------------------------------------------------------- */
+	.demo-tabs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+		margin: 0 0 14px;
+		align-items: center;
+	}
+	.demo-tabs-label {
+		font-size: 10px;
+		font-weight: 600;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+		margin-right: 5px;
+	}
+	.demo-tab {
+		padding: 5px 10px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: var(--panel);
+		color: var(--text-dim);
+		font-size: 11.5px;
+		font-weight: 500;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+	.demo-tab:hover { color: var(--text); border-color: var(--border-strong); }
+	.demo-tab.is-active {
+		color: var(--text);
+		background: var(--surface-2);
+		border-color: var(--border-strong);
+		box-shadow: var(--shadow-soft);
+	}
+
+	.sync-modal { max-width: 660px; margin: 0 auto; }
+
+	.sync-hero {
+		display: flex;
+		align-items: flex-start;
+		gap: 13px;
+		padding: 18px 20px;
+		border-bottom: 1px solid var(--border);
+	}
+	.hero-mark {
+		width: 38px;
+		height: 38px;
+		border-radius: 11px;
+		display: grid;
+		place-items: center;
+		flex: 0 0 auto;
+		background: var(--green-soft);
+		color: var(--green);
+	}
+	.sync-hero.is-warn .hero-mark { background: var(--amber-soft); color: var(--amber); }
+	.sync-hero.is-bad .hero-mark { background: var(--red-soft); color: var(--red); }
+	.sync-hero h3 { margin: 1px 0 3px; font-size: 18px; font-weight: 620; letter-spacing: -0.02em; line-height: 1.25; }
+	.sync-hero p { margin: 0; font-size: 12px; color: var(--text-dim); line-height: 1.5; }
+	.sync-hero .hero-close { margin-left: auto; align-self: flex-start; }
+	.hero-aside {
+		margin-left: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-size: 10.5px;
+		color: var(--text-faint);
+		white-space: nowrap;
+		padding-top: 2px;
+	}
+
+	.stats {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		border-bottom: 1px solid var(--border);
+		background: var(--border);
+		gap: 1px;
+	}
+	.stat { padding: 11px 15px 12px; background: var(--panel); }
+	.stat span {
+		display: block;
+		font-size: 9.5px;
+		font-weight: 600;
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+	}
+	.stat strong {
+		display: block;
+		margin-top: 1px;
+		font-size: 20px;
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.stat.is-bad strong { color: var(--red); }
+	.stat.is-zero strong { color: var(--text-faint); }
+
+	.sync-note {
+		display: flex;
+		align-items: flex-start;
+		gap: 7px;
+		padding: 11px 20px;
+		font-size: 11.5px;
+		color: var(--text-dim);
+		border-bottom: 1px solid var(--border);
+		line-height: 1.5;
+	}
+	.sync-note .icon { color: var(--green); margin-top: 1px; }
+
+	.sync-tabs {
+		display: flex;
+		gap: 2px;
+		padding: 8px 12px 0;
+		border-bottom: 1px solid var(--border);
+		background: var(--panel);
+	}
+	.sync-tab {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 9px 8px;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		background: transparent;
+		color: var(--text-faint);
+		font-size: 11.5px;
+		font-weight: 550;
+		cursor: pointer;
+	}
+	.sync-tab:hover { color: var(--text-dim); }
+	.sync-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
+	.sync-tab .count {
+		font-size: 9.5px;
+		font-weight: 600;
+		background: var(--surface-2);
+		color: var(--text-dim);
+		padding: 0 5px;
+		border-radius: 999px;
+		line-height: 1.6;
+	}
+	.sync-tab .count.is-bad { background: var(--red-soft); color: var(--red); }
+
+	.issues {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 12px;
+		background: var(--note-bg);
+		max-height: 390px;
+		overflow: auto;
+	}
+
+	.issue {
+		display: flex;
+		gap: 10px;
+		padding: 11px 12px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 9px;
+	}
+	.issue-mark {
+		width: 25px;
+		height: 25px;
+		border-radius: 7px;
+		display: grid;
+		place-items: center;
+		flex: 0 0 auto;
+		color: var(--red);
+		background: var(--red-soft);
+	}
+	.issue-mark--amber { color: var(--amber); background: var(--amber-soft); }
+	.issue-main { min-width: 0; flex: 1; }
+	.issue-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+	.issue-top strong { font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em; }
+	.kind {
+		font-size: 8.5px;
+		font-weight: 650;
+		letter-spacing: 0.07em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+		border: 1px solid var(--border);
+		padding: 0 5px;
+		border-radius: 3px;
+		line-height: 1.7;
+	}
+	.issue p { margin: 2px 0 7px; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+	.issue-card {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 10px;
+		margin-bottom: 8px;
+		padding-left: 8px;
+		border-left: 2px solid var(--border-strong);
+		font-size: 11px;
+		color: var(--text-dim);
+	}
+	.issue-card .path { color: var(--text-faint); font-size: 10px; white-space: nowrap; }
+	.issue-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+	.issue-actions .btn { padding: 3px 8px; font-size: 10.5px; }
+
+	.details { max-height: 330px; overflow: auto; background: var(--note-bg); }
+	.detail-row {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 8px 14px;
+		border-bottom: 1px solid var(--border);
+		font-size: 11.5px;
+	}
+	.detail-row:last-child { border-bottom: 0; }
+	.detail-row .icon { color: var(--green); }
+	.detail-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.detail-kind {
+		font-size: 9px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--text-faint);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		padding: 0 5px;
+		border-radius: 3px;
+	}
+	.detail-file { font-size: 10px; color: var(--text-faint); white-space: nowrap; }
+	.details-more { padding: 9px 14px; font-size: 10.5px; color: var(--text-faint); }
+
+	/* Running state */
+	.running { display: flex; flex-direction: column; gap: 15px; padding: 18px 20px 20px; }
+	.progress-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 11px;
+		color: var(--text-dim);
+		margin-bottom: 6px;
+	}
+	.progress-head .mono { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-faint); }
+	.progress { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+	.progress i {
+		display: block;
+		height: 100%;
+		border-radius: 999px;
+		background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+		transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+
+	.run-card {
+		padding: 10px 12px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 9px;
+	}
+	.run-meta { display: flex; align-items: center; gap: 7px; }
+	.run-deck { font-size: 10px; color: var(--text-faint); }
+	.run-text { margin: 7px 0 6px; font-size: 13px; line-height: 1.45; }
+	.run-op { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+	.run-note { margin: 0; font-size: 10.5px; color: var(--text-faint); line-height: 1.55; }
+
+	.spinner {
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		border: 2px solid var(--border-strong);
+		border-top-color: var(--accent);
+		animation: spin 0.8s linear infinite;
+	}
+	@keyframes spin { to { transform: rotate(360deg); } }
+
+	/* Offline state */
+	.offline { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 18px; }
+	.step { display: flex; gap: 10px; align-items: flex-start; }
+	.step-n {
+		width: 19px;
+		height: 19px;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		font-size: 9.5px;
+		font-weight: 600;
+		color: var(--text-dim);
+		background: var(--surface-2);
+		flex: 0 0 auto;
+		margin-top: 1px;
+	}
+	.step strong { display: block; font-size: 12px; font-weight: 550; }
+	.step p { margin: 1px 0 0; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+	.step code { font-family: var(--font-mono); font-size: 10px; background: var(--note-bg); border: 1px solid var(--border); padding: 1px 4px; border-radius: 3px; }
+	details.error-details { border-top: 1px solid var(--border); padding-top: 10px; }
+	details.error-details summary { cursor: pointer; font-size: 10.5px; color: var(--text-faint); }
+	details.error-details summary:hover { color: var(--text-dim); }
+	details.error-details pre {
+		margin: 8px 0 0;
+		padding: 9px 10px;
+		overflow: auto;
+		background: var(--note-bg);
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		font-family: var(--font-mono);
+		font-size: 10px;
+		line-height: 1.5;
+		color: var(--text-dim);
+		white-space: pre-wrap;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Section notes + footer                                            */
+	/* ---------------------------------------------------------------- */
+	.notes {
+		display: grid;
+		grid-template-columns: 1.2fr 1fr;
+		gap: 0;
+		margin-top: 22px;
+		border: 1px solid var(--border);
+		border-radius: 12px;
+		background: var(--panel);
+		overflow: hidden;
+	}
+	.notes-col { padding: 15px 17px; }
+	.notes-col + .notes-col { border-left: 1px solid var(--border); }
+	.notes-col h4 {
+		margin: 0 0 7px;
+		font-size: 10px;
+		font-weight: 650;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-faint);
+	}
+	.notes-col ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+	.notes-col li {
+		position: relative;
+		padding-left: 13px;
+		font-size: 11.5px;
+		color: var(--text-dim);
+		line-height: 1.5;
+	}
+	.notes-col li::before {
+		content: "";
+		position: absolute;
+		left: 0;
+		top: 0.63em;
+		width: 4px;
+		height: 4px;
+		border-radius: 50%;
+		background: var(--accent);
+		opacity: 0.7;
+	}
+	.notes-col strong { color: var(--text); font-weight: 550; }
+	.notes--two { grid-template-columns: 1fr 1fr; }
+	.closing {
+		margin: clamp(54px, 8vw, 86px) 0 0;
+		padding: 26px 0 34px;
+		border-top: 1px solid var(--border);
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 24px;
+		flex-wrap: wrap;
+	}
+	.closing h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+	.closing p { margin: 0; font-size: 12.5px; color: var(--text-dim); max-width: 520px; line-height: 1.6; }
+	.closing-meta { font-size: 10.5px; color: var(--text-faint); text-align: right; line-height: 1.7; }
+	.closing-meta .dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--green); margin-right: 5px; vertical-align: 1px; }
+
+	/* Toast */
+	.toast {
+		position: fixed;
+		left: 50%;
+		bottom: 26px;
+		z-index: 100;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		max-width: min(92vw, 460px);
+		padding: 9px 13px;
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		border-radius: 9px;
+		box-shadow: var(--shadow);
+		font-size: 12px;
+		color: var(--text);
+		opacity: 0;
+		transform: translate(-50%, 12px);
+		pointer-events: none;
+		transition: opacity 0.2s ease, transform 0.2s ease;
+	}
+	.toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+	.toast .icon { color: var(--green); }
+
+	/* ---------------------------------------------------------------- */
+	/* Responsive                                                        */
+	/* ---------------------------------------------------------------- */
+	@media (max-width: 1080px) {
+		.variant-grid { grid-template-columns: 1fr; }
+		.variant--wide .demo-wrap { max-width: 760px; }
+	}
+
+	@media (max-width: 820px) {
+		.topnav { display: none; }
+		.principles { grid-template-columns: 1fr; }
+		.principle { border-left: 0; padding: 16px 0; border-top: 1px solid var(--border); }
+		.principle:first-child { border-top: 0; padding-top: 0; }
+		.editor-split { grid-template-columns: 1fr; }
+		.editor-preview { border-left: 0; border-top: 1px solid var(--border); }
+		.notes { grid-template-columns: 1fr; }
+		.notes-col + .notes-col { border-left: 0; border-top: 1px solid var(--border); }
+		.variant--wide .variant-body { padding: 14px; }
+		.stats { grid-template-columns: repeat(2, 1fr); }
+		.sync-hero { padding: 15px 16px; }
+		.issue { padding: 10px; }
+		.detail-file { display: none; }
+		.closing { flex-direction: column; }
+		.closing-meta { text-align: left; }
+	}
+
+	@media (max-width: 520px) {
+		.anki-card { padding: 11px 12px; }
+		.front-text { font-size: 17px; }
+		.card-foot { flex-wrap: wrap; }
+		.card-actions { width: 100%; justify-content: flex-end; }
+		.hero h1 { font-size: 38px; }
+		.modal-foot { flex-wrap: wrap; }
+		.foot-note { order: 2; }
+		.foot-actions { width: 100%; }
+		.foot-actions .btn { flex: 1; }
+		.compact-meta { display: none; }
+		.field-tabs { overflow-x: auto; }
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+		html { scroll-behavior: auto; }
+	}
+</style>
+</head>
+<body>
+
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+	<defs>
+		<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+		<symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></symbol>
+		<symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+		<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+		<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+		<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+		<symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+		<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+		<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+		<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-4"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v3a6 6 0 0 1-12 0V8Z"/></symbol>
+		<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+		<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></symbol>
+		<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></symbol>
+		<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></symbol>
+		<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+	</defs>
+</svg>
+
+<header class="topbar">
+	<div class="brand">
+		<div class="brand-mark">A</div>
+		<div class="brand-copy">
+			<strong>Anki cards</strong>
+			<span>UI explorations · Nov 2026</span>
+		</div>
+	</div>
+	<nav class="topnav" aria-label="Sections">
+		<a href="#previews">Previews</a>
+		<a href="#editors">Editor</a>
+		<a href="#sync">Sync report</a>
+		<a href="#decisions">Decisions</a>
+	</nav>
+	<button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light mode">
+		<svg class="icon icon--sm icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+		<svg class="icon icon--sm icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+		<span data-theme-label>Light mode</span>
+	</button>
+</header>
+
+<main>
+	<section class="hero">
+		<p class="eyebrow">Design exploration · 28 Nov 2026</p>
+		<h1>Cards that feel <em>finished.</em></h1>
+		<p class="hero-lede">
+			Directions for the inline <code>anki</code> card, the card editor, and the sync report.
+			Built with Obsidian's theme variables, so judge them in both themes — and click things,
+			most of the states are live.
+		</p>
+		<div class="meta-chips">
+			<span class="chip"><span class="dot"></span> Static HTML · no build step</span>
+			<span class="chip">Interactive demos</span>
+			<span class="chip">Dark + light</span>
+			<span class="chip">No plugin code changed</span>
+		</div>
+
+		<div class="principles">
+			<div class="principle">
+				<span>01</span>
+				<h3>Quiet by default</h3>
+				<p>The card should read like note content, not a widget. Metadata and actions step back until they're needed.</p>
+			</div>
+			<div class="principle">
+				<span>02</span>
+				<h3>Every failure has a next step</h3>
+				<p>Status is a sentence, not a colour. A failed card says what happened and offers the one action that helps.</p>
+			</div>
+			<div class="principle">
+				<span>03</span>
+				<h3>The note stays the source</h3>
+				<p>Nothing here hides the Markdown or auto-syncs. The UI makes the current state obvious, then gets out of the way.</p>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 01 · CARD PREVIEWS                                            -->
+	<!-- ============================================================ -->
+	<section class="block" id="previews">
+		<div class="block-head">
+			<p class="eyebrow">01 · Card previews</p>
+			<h2>Reading a card, not decoding a block</h2>
+			<p>
+				Today every card gets the same four buttons, the same full-width layout, and one status pill.
+				These directions trade density against presence — and make the answer, not the chrome, the main event.
+			</p>
+		</div>
+
+		<div class="variant-grid">
+			<!-- A -->
+			<article class="variant">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">A</span>
+						<h3>Status-first</h3>
+					</div>
+					<p>A restrained inline card. A colour rail carries state, metadata collapses to one line, and actions stay low-contrast until you need them.</p>
+				</div>
+				<div class="variant-body">
+					<div class="note-surface">
+						<div class="note-title"><svg class="icon icon--sm"><use href="#i-file"/></svg> Japanese basics.md</div>
+						<p class="note-line">Week 6 — everyday nouns and places.</p>
+
+						<article class="anki-card anki-card--a" data-card>
+							<div class="card-head">
+								<div class="card-meta">
+									<span class="model">Basic</span>
+									<span class="crumb">/</span>
+									<span class="deck">Languages::Japanese</span>
+								</div>
+								<span class="status status--synced"><span class="dot"></span>Synced</span>
+							</div>
+
+							<div class="tag-row">
+								<span class="tag">#jp</span>
+								<span class="tag">#chapter-1</span>
+							</div>
+
+							<p class="front-text">猫</p>
+
+							<div class="reveal-row">
+								<button class="reveal-btn" type="button" data-reveal aria-expanded="false">
+									<svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg>
+									<span data-reveal-label>Show answer</span>
+								</button>
+							</div>
+
+							<div class="answer" data-answer hidden>
+								<span class="field-label">Back</span>
+								<p>cat — the animal</p>
+							</div>
+
+							<div class="card-foot">
+								<span class="synced-at">
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>
+									Synced 2 min ago
+								</span>
+								<div class="card-actions">
+									<button class="btn btn--sm btn--quiet" type="button" data-toast="Edit would open the split editor.">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-pencil"/></svg> Edit
+									</button>
+									<button class="btn btn--sm btn--quiet" type="button" data-toast="Opens this note in Anki's browser.">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-external"/></svg> Anki
+									</button>
+									<button class="btn btn--sm btn--ghost" type="button" data-toast="Syncing 1 card…">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg> Sync
+									</button>
+								</div>
+							</div>
+						</article>
+					</div>
+				</div>
+			</article>
+
+			<!-- B -->
+			<article class="variant">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">B</span>
+						<h3>Answer-first</h3>
+					</div>
+					<p>Cloze answers stay hidden until revealed, and reveal is one full-width target. The question gets the room; the chrome recedes.</p>
+				</div>
+				<div class="variant-body">
+					<div class="note-surface">
+						<div class="note-title"><svg class="icon icon--sm"><use href="#i-file"/></svg> Geography notes.md</div>
+						<p class="note-line">Capitals and rivers. Cards stay next to the notes they came from.</p>
+
+						<article class="anki-card anki-card--b" data-card>
+							<div class="card-head">
+								<div class="card-meta">
+									<span class="model">Cloze</span>
+									<span class="crumb">/</span>
+									<span class="deck">Geography::Oceania</span>
+								</div>
+								<span class="status status--modified"><span class="dot"></span>Modified</span>
+							</div>
+
+							<p class="front-text" data-cloze-front>
+								The capital of Australia is
+								<span class="cloze-blank"></span><span class="cloze-answer">Canberra</span>, not
+								<span class="cloze-blank"></span><span class="cloze-answer">Sydney</span>.
+							</p>
+
+							<div class="cloze-count">
+								<svg class="icon icon--sm" aria-hidden="true"><use href="#i-eye"/></svg>
+								<span data-cloze-meta>2 cloze deletions · c1, c2</span>
+							</div>
+
+							<div class="reveal-row">
+								<button class="reveal-bar" type="button" data-reveal aria-expanded="false">
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-eye"/></svg>
+									<span data-reveal-label>Reveal answer</span>
+									<span class="reveal-hint">Space</span>
+								</button>
+							</div>
+
+							<div data-answer hidden>
+								<div class="answer">
+									<span class="field-label">Extra</span>
+									<p>Canberra was purpose-built as a compromise between Sydney and Melbourne.</p>
+								</div>
+							</div>
+
+							<div class="card-foot">
+								<span class="synced-at">Edited 12 min ago · not yet synced</span>
+								<div class="card-actions">
+									<button class="btn btn--sm btn--quiet" type="button" data-toast="Edit would open the split editor.">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-pencil"/></svg> Edit
+									</button>
+									<button class="btn btn--sm btn--ghost" type="button" data-toast="Syncing 1 card…">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg> Sync
+									</button>
+								</div>
+							</div>
+						</article>
+					</div>
+				</div>
+			</article>
+
+			<!-- C -->
+			<article class="variant">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">C</span>
+						<h3>Compact row</h3>
+					</div>
+					<p>For notes with a dozen cards: one line until opened. Failures can't hide inside the row — the error opens with the card.</p>
+				</div>
+				<div class="variant-body">
+					<div class="note-surface">
+						<div class="note-title"><svg class="icon icon--sm"><use href="#i-file"/></svg> Japanese basics.md</div>
+						<p class="note-line">A dense note: twelve cards, one open at a time.</p>
+
+						<div class="compact-card is-error is-open" data-compact>
+							<div class="compact-head">
+								<button class="compact-chevron" type="button" data-compact-toggle aria-expanded="true" aria-label="Collapse card">
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron"/></svg>
+								</button>
+								<span class="status status--error"><span class="dot"></span>Sync failed</span>
+								<span class="compact-preview">駅はどこですか</span>
+								<span class="compact-meta">Basic</span>
+								<span class="compact-actions">
+									<button class="icon-btn" type="button" data-toast="Retrying 1 card…" aria-label="Retry sync">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>
+									</button>
+									<button class="icon-btn" type="button" data-toast="Edit would open the split editor." aria-label="Edit card">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-pencil"/></svg>
+									</button>
+								</span>
+							</div>
+
+							<div class="compact-body">
+								<p class="front-text">駅はどこですか</p>
+								<span class="field-label">Back</span>
+								<p style="margin:0;font-size:12.5px;color:var(--text-dim)">Where is the station?</p>
+
+								<div class="inline-error">
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg>
+									<div>
+										AnkiConnect didn't respond. Make sure Anki is running, then retry.
+										<div class="fix-row">
+											<button class="btn" type="button" data-toast="Retrying 1 card…">Retry</button>
+											<button class="btn" type="button" data-toast="Edit would open the split editor.">Edit</button>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<div style="margin-top:8px">
+							<div class="compact-card" data-compact>
+								<div class="compact-head">
+									<button class="compact-chevron" type="button" data-compact-toggle aria-expanded="false" aria-label="Expand card">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron"/></svg>
+									</button>
+									<span class="status status--synced"><span class="dot"></span>Synced</span>
+									<span class="compact-preview">猫</span>
+									<span class="compact-meta">Basic</span>
+									<span class="compact-actions">
+										<button class="icon-btn" type="button" data-toast="Edit would open the split editor." aria-label="Edit card">
+											<svg class="icon icon--sm" aria-hidden="true"><use href="#i-pencil"/></svg>
+										</button>
+									</span>
+								</div>
+								<div class="compact-body">
+									<p class="front-text">猫</p>
+									<span class="field-label">Back</span>
+									<p style="margin:0;font-size:12.5px;color:var(--text-dim)">cat — the animal</p>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</article>
+		</div>
+
+		<div class="notes">
+			<div class="notes-col">
+				<h4>What changed</h4>
+				<ul>
+					<li><strong>State is legible at a glance</strong> — a rail, dot, or word instead of a grey pill on every card.</li>
+					<li><strong>The answer is progressive</strong> — cloze blanks hide until reveal, so the card works as a card.</li>
+					<li><strong>Actions match frequency</strong> — Edit and Sync stay visible; Open in Anki and metadata are secondary.</li>
+				</ul>
+			</div>
+			<div class="notes-col">
+				<h4>Open questions</h4>
+				<ul>
+					<li>Should cloze answers be hidden by default, or always readable in the note?</li>
+					<li>Is a compact row the default for notes with more than N cards?</li>
+					<li>Do we need an orientation "Show back" for Basic cards, separate from reveal?</li>
+				</ul>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 02 · CARD EDITOR                                              -->
+	<!-- ============================================================ -->
+	<section class="block" id="editors">
+		<div class="block-head">
+			<p class="eyebrow">02 · Card editor</p>
+			<h2>Editing a card should feel like editing a card</h2>
+			<p>
+				The current modal stacks textareas and previews only the focused field, with no sign of unsaved work.
+				Both directions below show the whole card, protect against losing edits, and keep Save a deliberate action.
+			</p>
+		</div>
+
+		<div class="variant-grid variant-grid--stack">
+			<!-- Editor A -->
+			<article class="variant variant--wide">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">A</span>
+						<h3>Split pane</h3>
+						<span class="variant-tag">Recommended</span>
+					</div>
+					<p>Fields on the left, the whole card on the right. Type in a field to see it update, and watch the dirty state and Save button respond.</p>
+				</div>
+				<div class="variant-body">
+					<div class="demo-wrap">
+						<div class="modal" data-editor-a>
+							<div class="modal-head">
+								<div>
+									<h3>Edit card</h3>
+									<div class="modal-sub">Basic <span class="sep">/</span> Languages::Japanese <span class="sep">/</span> Japanese basics.md</div>
+								</div>
+								<span class="pill pill--dirty" data-dirty hidden><span class="dot"></span>Unsaved</span>
+							</div>
+
+							<div class="editor-split">
+								<div class="editor-fields">
+									<div class="field">
+										<div class="field-head">
+											<label for="a-front">Front</label>
+											<span class="count" data-count>1</span>
+										</div>
+										<textarea id="a-front" data-field="Front" rows="3">猫</textarea>
+									</div>
+
+									<div class="field">
+										<div class="field-head">
+											<label for="a-back">Back</label>
+											<span class="count" data-count>14</span>
+										</div>
+										<textarea id="a-back" data-field="Back" rows="3">cat — the animal</textarea>
+									</div>
+
+									<p class="field-hint">Markdown, math, and {cloze} shorthand work here.</p>
+								</div>
+
+								<div class="editor-preview">
+									<div class="preview-head">
+										<span class="preview-label">Card preview</span>
+										<div class="seg" role="group" aria-label="Preview side">
+											<button type="button" class="is-active" data-a-side="front">Front</button>
+											<button type="button" data-a-side="back">Back</button>
+										</div>
+									</div>
+									<div class="mini-card" data-a-preview></div>
+									<p class="preview-note">Whole card, not just the field you're editing. Updates as you type.</p>
+								</div>
+							</div>
+
+							<div class="modal-foot">
+								<span class="foot-note">Saves the block body only. Sync stays manual.</span>
+								<div class="foot-actions">
+									<button class="btn btn--ghost" type="button" data-a-cancel>Cancel</button>
+									<button class="btn btn--primary" type="button" data-a-save disabled>
+										Save <kbd>⌘↵</kbd>
+									</button>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</article>
+
+			<!-- Editor B -->
+			<article class="variant variant--wide">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">B</span>
+						<h3>Focus mode</h3>
+					</div>
+					<p>One field at a time with the card pinned underneath. More room for long text, and validation happens before Save. Try deleting a closing brace.</p>
+				</div>
+				<div class="variant-body">
+					<div class="demo-wrap">
+						<div class="modal" data-editor-b>
+							<div class="modal-head">
+								<div>
+									<h3>Edit card</h3>
+									<div class="modal-sub">Cloze <span class="sep">/</span> Geography::Oceania <span class="sep">/</span> Geography notes.md</div>
+								</div>
+								<span class="pill pill--dirty" data-b-dirty hidden><span class="dot"></span>Unsaved</span>
+							</div>
+
+							<div class="field-tabs" role="tablist" aria-label="Card fields">
+								<button class="field-tab is-active" type="button" role="tab" aria-selected="true" data-b-tab="Text">
+									Text <span class="edit-dot"></span><span class="error-dot"></span>
+								</button>
+								<button class="field-tab" type="button" role="tab" aria-selected="false" data-b-tab="Extra">
+									Extra <span class="edit-dot"></span>
+									<span class="tab-hint">optional</span>
+								</button>
+							</div>
+
+							<div class="focus-body" data-b-panel="Text">
+								<textarea data-b-field="Text" aria-label="Text field" rows="4">The capital of Australia is {Canberra}, not {Sydney}.</textarea>
+								<div class="editor-meta">
+									<span><span data-b-count>54</span> characters</span>
+									<span><code>{answer}</code> marks a cloze deletion</span>
+								</div>
+								<p class="field-error" data-b-error hidden>
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg>
+									Unclosed cloze marker — add a closing brace before saving.
+								</p>
+							</div>
+
+							<div class="focus-body" data-b-panel="Extra" hidden>
+								<textarea data-b-field="Extra" aria-label="Extra field" rows="4">Canberra was purpose-built as a compromise between Sydney and Melbourne.</textarea>
+								<div class="editor-meta">
+									<span><span data-b-count>74</span> characters</span>
+									<span>Shown after the answer</span>
+								</div>
+							</div>
+
+							<div class="card-strip">
+								<div class="strip-head">
+									<span class="preview-label">Card preview · front</span>
+									<button class="btn btn--sm btn--quiet" type="button" data-b-reveal>
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-eye"/></svg>
+										<span data-b-reveal-label>Show answers</span>
+									</button>
+								</div>
+								<div class="mini-card mini-card--wide" data-b-preview></div>
+							</div>
+
+							<div class="modal-foot">
+								<span class="foot-note">Validation runs before saving. Sync stays manual.</span>
+								<div class="foot-actions">
+									<button class="btn btn--ghost" type="button" data-b-cancel>Cancel</button>
+									<button class="btn btn--primary" type="button" data-b-save disabled>
+										Save <kbd>⌘↵</kbd>
+									</button>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</article>
+		</div>
+
+		<div class="notes">
+			<div class="notes-col">
+				<h4>What changed</h4>
+				<ul>
+					<li><strong>The whole card is visible</strong> — preview every field together, with a Front/Back switch.</li>
+					<li><strong>Unsaved work is loud</strong> — a dirty pill, disabled Save, and a keyboard shortcut; Cancel never destroys silently.</li>
+					<li><strong>Errors are inline</strong> — invalid cloze blocks Save and points at the field, instead of surfacing after a failed sync.</li>
+				</ul>
+			</div>
+			<div class="notes-col">
+				<h4>Open questions</h4>
+				<ul>
+					<li>Should <strong>Save &amp; sync</strong> be a second button, or stay manual as today?</li>
+					<li>Do we allow deck/model/tags editing here, or keep this modal field-only?</li>
+					<li>Is a side-by-side preview usable on mobile, or should narrow screens stack it?</li>
+				</ul>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 03 · SYNC REPORT                                              -->
+	<!-- ============================================================ -->
+	<section class="block" id="sync">
+		<div class="block-head">
+			<p class="eyebrow">03 · Sync report</p>
+			<h2>The report is the product</h2>
+			<p>
+				Right now the result is a <code>&lt;pre&gt;</code> line. These states make the outcome scannable: what happened,
+				what still needs you, and what it costs to retry. Switch between them below.
+			</p>
+		</div>
+
+		<div class="variant-grid variant-grid--stack">
+			<article class="variant variant--wide">
+				<div class="variant-head">
+					<div class="variant-kicker">
+						<span class="variant-id">→</span>
+						<h3>Sync states</h3>
+					</div>
+					<p>Four moments in one dialog: work in progress, a clean run, a run that needs decisions, and Anki being unreachable.</p>
+				</div>
+				<div class="variant-body">
+					<div class="demo-wrap demo-wrap--sync">
+						<div class="demo-tabs" role="tablist" aria-label="Sync report states">
+							<span class="demo-tabs-label">State</span>
+							<button class="demo-tab" type="button" role="tab" aria-selected="false" data-sync-tab="running">Running</button>
+							<button class="demo-tab is-active" type="button" role="tab" aria-selected="true" data-sync-tab="success">All synced</button>
+							<button class="demo-tab" type="button" role="tab" aria-selected="false" data-sync-tab="failure">Needs attention</button>
+							<button class="demo-tab" type="button" role="tab" aria-selected="false" data-sync-tab="offline">Anki offline</button>
+						</div>
+
+						<!-- RUNNING -->
+						<div class="sync-scenario" data-sync-scenario="running" hidden>
+							<div class="modal sync-modal">
+								<div class="sync-hero">
+									<div class="hero-mark"><span class="spinner" aria-hidden="true"></span></div>
+									<div>
+										<h3>Syncing vault</h3>
+										<p>6 notes · 18 cards</p>
+									</div>
+									<span class="hero-aside">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-clock"/></svg>
+										4s
+									</span>
+								</div>
+
+								<div class="running">
+									<div>
+										<div class="progress-head">
+											<span>Writing card 11 of 18</span>
+											<span class="mono">61%</span>
+										</div>
+										<div class="progress"><i data-progress style="width:61%"></i></div>
+									</div>
+
+									<div class="run-card">
+										<div class="run-meta">
+											<span class="status status--modified"><span class="dot"></span>Modified</span>
+											<span class="run-deck">Geography::Oceania</span>
+										</div>
+										<p class="run-text">The capital of Australia is <span class="cloze-blank"></span>, not <span class="cloze-blank"></span>.</p>
+										<span class="run-op">Updating note</span>
+									</div>
+
+									<p class="run-note">New cards are created first, then changed cards are updated. Cards already written stay in Anki if you cancel.</p>
+								</div>
+
+								<div class="modal-foot">
+									<span class="foot-note">4s elapsed · 7 cards left</span>
+									<div class="foot-actions">
+										<button class="btn btn--ghost" type="button" data-toast="Sync cancelled — 10 cards were written.">Cancel sync</button>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- SUCCESS -->
+						<div class="sync-scenario" data-sync-scenario="success">
+							<div class="modal sync-modal">
+								<div class="sync-hero">
+									<div class="hero-mark"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-check-circle"/></svg></div>
+									<div>
+										<h3>Everything is in sync</h3>
+										<p>18 cards checked just now. Nothing needs you.</p>
+									</div>
+									<button class="icon-btn hero-close" type="button" aria-label="Close" data-toast="Report closed.">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-x"/></svg>
+									</button>
+								</div>
+
+								<div class="stats">
+									<div class="stat"><span>Created</span><strong>4</strong></div>
+									<div class="stat"><span>Updated</span><strong>9</strong></div>
+									<div class="stat"><span>Unchanged</span><strong>5</strong></div>
+									<div class="stat is-zero"><span>Failed</span><strong>0</strong></div>
+								</div>
+
+								<div class="sync-note">
+									<svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>
+									The next sync will only push cards you change. Notes stay the source of truth.
+								</div>
+
+								<div class="modal-foot">
+									<span class="foot-note">Finished in 4.2s</span>
+									<div class="foot-actions">
+										<button class="btn btn--ghost" type="button" data-toast="18 cards · 4 created · 9 updated · 5 unchanged.">Show details</button>
+										<button class="btn btn--primary" type="button" data-toast="Report closed.">Done</button>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- FAILURE -->
+						<div class="sync-scenario" data-sync-scenario="failure" hidden>
+							<div class="modal sync-modal">
+								<div class="sync-hero is-warn">
+									<div class="hero-mark"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-alert"/></svg></div>
+									<div>
+										<h3>16 synced · 3 need attention</h3>
+										<p>One card needs an edit; two need a decision before they can sync.</p>
+									</div>
+									<button class="icon-btn hero-close" type="button" aria-label="Close" data-toast="Report closed.">
+										<svg class="icon icon--sm" aria-hidden="true"><use href="#i-x"/></svg>
+									</button>
+								</div>
+
+								<div class="stats">
+									<div class="stat"><span>Created</span><strong>4</strong></div>
+									<div class="stat"><span>Updated</span><strong>9</strong></div>
+									<div class="stat"><span>Unchanged</span><strong>3</strong></div>
+									<div class="stat is-bad"><span>Failed</span><strong>2</strong></div>
+								</div>
+
+								<div class="sync-tabs" role="tablist" aria-label="Report sections">
+									<button class="sync-tab is-active" type="button" role="tab" aria-selected="true" data-subtab="issues">
+										Needs attention <span class="count is-bad">3</span>
+									</button>
+									<button class="sync-tab" type="button" role="tab" aria-selected="false" data-subtab="details">
+										Details <span class="count">16</span>
+									</button>
+								</div>
+
+								<div data-subpanel="issues">
+									<div class="issues">
+										<article class="issue">
+											<div class="issue-mark"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plug"/></svg></div>
+											<div class="issue-main">
+												<div class="issue-top">
+													<strong>AnkiConnect stopped responding</strong>
+													<span class="kind">Connection</span>
+												</div>
+												<p>One card wasn't sent. Anki may be closed or restarting.</p>
+												<div class="issue-card">
+													<span>駅はどこですか</span>
+													<span class="path">Japanese basics.md:24</span>
+												</div>
+												<div class="issue-actions">
+													<button class="btn btn--ghost" type="button" data-retry>Retry</button>
+													<button class="btn btn--quiet" type="button" data-toast="Would focus Anki and its browser window.">Open Anki</button>
+												</div>
+											</div>
+										</article>
+
+										<article class="issue">
+											<div class="issue-mark issue-mark--amber"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg></div>
+											<div class="issue-main">
+												<div class="issue-top">
+													<strong>Nested cloze markers aren't supported</strong>
+													<span class="kind">Validation</span>
+												</div>
+												<p>One card was skipped. Simplify the braces in its Text field.</p>
+												<div class="issue-card">
+													<span>The {capital {of Australia}} is…</span>
+													<span class="path">Geography notes.md:12</span>
+												</div>
+												<div class="issue-actions">
+													<button class="btn btn--ghost" type="button" data-toast="Would open the card editor at this field.">Edit card</button>
+												</div>
+											</div>
+										</article>
+
+										<article class="issue">
+											<div class="issue-mark issue-mark--amber"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-clock"/></svg></div>
+											<div class="issue-main">
+												<div class="issue-top">
+													<strong>The write may have landed</strong>
+													<span class="kind">Needs review</span>
+												</div>
+												<p>Anki didn't reply in time. Retrying could create a duplicate note.</p>
+												<div class="issue-card">
+													<span>猫</span>
+													<span class="path">Japanese basics.md:8</span>
+												</div>
+												<div class="issue-actions">
+													<button class="btn btn--ghost" type="button" data-toast="Would search Anki for this card.">Check in Anki</button>
+													<button class="btn btn--danger" type="button" data-toast="Retry requested — watch for a duplicate.">Retry anyway</button>
+												</div>
+											</div>
+										</article>
+									</div>
+								</div>
+
+								<div data-subpanel="details" hidden>
+									<div class="details">
+										<div class="detail-row"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="detail-name">猫</span><span class="detail-kind">Created</span><span class="detail-file">Japanese basics.md</span></div>
+										<div class="detail-row"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="detail-name">The capital of Australia is…</span><span class="detail-kind">Updated</span><span class="detail-file">Geography notes.md</span></div>
+										<div class="detail-row"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="detail-name">駅はどこですか</span><span class="detail-kind">Unchanged</span><span class="detail-file">Japanese basics.md</span></div>
+										<div class="detail-row"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="detail-name">What is は?</span><span class="detail-kind">Updated</span><span class="detail-file">Particles.md</span></div>
+										<div class="detail-row"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg><span class="detail-name">The largest city is…</span><span class="detail-kind">Unchanged</span><span class="detail-file">Geography notes.md</span></div>
+										<div class="details-more">and 11 more…</div>
+									</div>
+								</div>
+
+								<div class="modal-foot">
+									<span class="foot-note">AnkiConnect · 127.0.0.1:8765 · 4.2s</span>
+									<div class="foot-actions">
+										<button class="btn btn--quiet" type="button" data-toast="Summary copied to clipboard.">
+											<svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"/></svg> Copy summary
+										</button>
+										<button class="btn btn--primary" type="button" data-retry>
+											<svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg> Retry 2 failed
+										</button>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- OFFLINE -->
+						<div class="sync-scenario" data-sync-scenario="offline" hidden>
+							<div class="modal sync-modal">
+								<div class="sync-hero is-bad">
+									<div class="hero-mark"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-plug"/></svg></div>
+									<div>
+										<h3>Can't reach Anki</h3>
+										<p>AnkiConnect didn't answer. Nothing was changed in your notes or in Anki.</p>
+									</div>
+								</div>
+
+								<div class="offline">
+									<div class="step">
+										<span class="step-n">1</span>
+										<div>
+											<strong>Open Anki on this computer</strong>
+											<p>The mobile app can't receive sync. Leave Anki running during the sync.</p>
+										</div>
+									</div>
+									<div class="step">
+										<span class="step-n">2</span>
+										<div>
+											<strong>Check that AnkiConnect is installed</strong>
+											<p>Tools → Add-ons → AnkiConnect, then restart Anki after installing.</p>
+										</div>
+									</div>
+									<div class="step">
+										<span class="step-n">3</span>
+										<div>
+											<strong>Match the endpoint</strong>
+											<p>The plugin expects <code>http://127.0.0.1:8765</code>. Change it in settings if AnkiConnect uses another port.</p>
+										</div>
+									</div>
+
+									<details class="error-details">
+										<summary>Show connection details</summary>
+										<pre>POST http://127.0.0.1:8765/api/v1
+request: version
+error: connect ECONNREFUSED 127.0.0.1:8765
+duration: 10.0s</pre>
+									</details>
+								</div>
+
+								<div class="modal-foot">
+									<span class="foot-note">No cards were queued or written.</span>
+									<div class="foot-actions">
+										<button class="btn btn--quiet" type="button" data-toast="Error details copied.">
+											<svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"/></svg> Copy error
+										</button>
+										<button class="btn btn--primary" type="button" data-toast="Still offline — start Anki and try again.">Test connection</button>
+									</div>
+								</div>
+							</div>
+						</div>
+
+					</div>
+				</div>
+			</article>
+		</div>
+
+		<div class="notes">
+			<div class="notes-col">
+				<h4>What changed</h4>
+				<ul>
+					<li><strong>Outcome first</strong> — "16 synced · 3 need attention" is the headline; counts are details, not the message.</li>
+					<li><strong>Grouped by cause</strong> — connection, validation, and unknown outcome each get their own explanation and action.</li>
+					<li><strong>Retry is honest</strong> — "Retry anyway" warns about duplicates; validation sends you to the editor instead.</li>
+				</ul>
+			</div>
+			<div class="notes-col">
+				<h4>Open questions</h4>
+				<ul>
+					<li>Should a clean run be a modal at all, or a dismissible notice with a "View report" link?</li>
+					<li>Do we need per-file grouping for large vaults, or is the flat issue list enough?</li>
+					<li>Can "Check in Anki" deep-link to the note, or only open Anki's browser?</li>
+				</ul>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- DECISIONS                                                     -->
+	<!-- ============================================================ -->
+	<section class="block" id="decisions">
+		<div class="block-head">
+			<p class="eyebrow">Where I'd start</p>
+			<h2>Small moves with the most relief</h2>
+			<p>
+				If this becomes real, I'd ship in this order and keep each step reversible.
+			</p>
+		</div>
+
+		<div class="notes notes--two">
+			<div class="notes-col">
+				<h4>Suggested sequence</h4>
+				<ul>
+					<li><strong>1 · Sync report</strong> — the biggest trust gap, and no parser or sync changes are needed.</li>
+					<li><strong>2 · Card preview</strong> — status rail, progressive cloze reveal, and inline error rows.</li>
+					<li><strong>3 · Split editor</strong> — whole-card preview, dirty state, inline validation. Keep the current modal as fallback on narrow screens.</li>
+				</ul>
+			</div>
+			<div class="notes-col">
+				<h4>Constraints I kept</h4>
+				<ul>
+					<li>Sync stays explicit — no auto-sync after Save.</li>
+					<li>The block body is still the only write path from the editor.</li>
+					<li>Everything is theme-driven; adds no dependencies and no remote calls.</li>
+				</ul>
+			</div>
+		</div>
+
+		<div class="closing">
+			<div>
+				<h2>Made to be argued with.</h2>
+				<p>Pick a direction for each screen, or mix them — the pieces are independent. Next step would be a design doc and then a scoped implementation.</p>
+			</div>
+			<div class="closing-meta">
+				<span class="dot"></span>Mockups only · <code>src/</code> unchanged<br />
+				Static HTML · open in any browser
+			</div>
+		</div>
+	</section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+	<svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>
+	<span data-toast-text>Saved</span>
+</div>
+
+<script>
+	(() => {
+		const root = document.documentElement;
+		const themeBtn = document.getElementById('theme-toggle');
+		const storageKey = 'anki-mock-theme';
+		const params = new URLSearchParams(window.location.search);
+
+		const readTheme = () => {
+			try {
+				return localStorage.getItem(storageKey);
+			} catch {
+				return null;
+			}
+		};
+
+		const applyTheme = (theme) => {
+			root.dataset.theme = theme;
+			try {
+				localStorage.setItem(storageKey, theme);
+			} catch {
+				/* file:// may disallow storage */
+			}
+			const isDark = theme === 'dark';
+			const label = themeBtn.querySelector('[data-theme-label]');
+			if (label) label.textContent = isDark ? 'Light mode' : 'Dark mode';
+			themeBtn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+		};
+
+		const requestedTheme = params.get('theme');
+		applyTheme(
+			requestedTheme === 'light' || requestedTheme === 'dark'
+				? requestedTheme
+				: readTheme() === 'light'
+					? 'light'
+					: 'dark',
+		);
+		themeBtn.addEventListener('click', () => {
+			applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+		});
+
+		/* Toast ------------------------------------------------------ */
+		const toastEl = document.getElementById('toast');
+		const toastText = toastEl.querySelector('[data-toast-text]');
+		let toastTimer = null;
+
+		const toast = (message) => {
+			toastText.textContent = message;
+			toastEl.classList.add('is-visible');
+			window.clearTimeout(toastTimer);
+			toastTimer = window.setTimeout(() => {
+				toastEl.classList.remove('is-visible');
+			}, 2600);
+		};
+
+		document.querySelectorAll('[data-toast]').forEach((button) => {
+			button.addEventListener('click', () => toast(button.dataset.toast));
+		});
+
+		/* Card reveal ------------------------------------------------ */
+		document.querySelectorAll('[data-reveal]').forEach((button) => {
+			button.addEventListener('click', () => {
+				const card = button.closest('[data-card]');
+				const next = !card.classList.contains('is-revealed');
+				card.classList.toggle('is-revealed', next);
+				button.setAttribute('aria-expanded', String(next));
+
+				const answer = card.querySelector('[data-answer]');
+				if (answer) answer.hidden = !next;
+
+				const label = button.querySelector('[data-reveal-label]');
+				if (label) {
+					const isCloze = card.classList.contains('anki-card--b');
+					label.textContent = next ? 'Hide answer' : isCloze ? 'Reveal answer' : 'Show answer';
+				}
+
+				const clozeMeta = card.querySelector('[data-cloze-meta]');
+				if (clozeMeta) {
+					clozeMeta.textContent = next ? 'Answers shown' : '2 cloze deletions · c1, c2';
+				}
+			});
+		});
+
+		/* Compact rows ----------------------------------------------- */
+		document.querySelectorAll('[data-compact-toggle]').forEach((button) => {
+			button.addEventListener('click', () => {
+				const card = button.closest('[data-compact]');
+				const next = !card.classList.contains('is-open');
+				card.classList.toggle('is-open', next);
+				button.setAttribute('aria-expanded', String(next));
+				button.setAttribute('aria-label', next ? 'Collapse card' : 'Expand card');
+			});
+		});
+
+		/* Markdown-lite for the editors ------------------------------ */
+		const escapeHtml = (value) =>
+			value.replace(/[&<>"']/g, (character) => ({
+				'&': '&amp;',
+				'<': '&lt;',
+				'>': '&gt;',
+				'"': '&quot;',
+				"'": '&#39;',
+			}[character]));
+
+		const markdownLite = (value) => {
+			const text = value.trim();
+			if (!text) return '<span class="placeholder">Nothing here yet</span>';
+			let html = escapeHtml(text);
+			html = html.replace(/\{([^{}\n]+)\}/g, '<span class="cloze">$1</span>');
+			html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+			html = html.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, '$1<em>$2</em>');
+			html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+			return html.replace(/\n/g, '<br />');
+		};
+
+		const clozeHtml = (value, revealed) => {
+			return value
+				.split('\n')
+				.map((line) =>
+					escapeHtml(line).replace(/\{\s*(?:(\d+):)?([^{}|]+?)(?:\|([^{}]+))?\s*\}/g, (match, number, answer) => {
+						if (revealed) return `<span class="cloze-answer">${answer}</span>`;
+						return '<span class="cloze-blank" aria-label="Hidden answer"></span>';
+					}),
+				)
+				.join('<br />');
+		};
+
+		/* Editor A --------------------------------------------------- */
+		document.querySelectorAll('[data-editor-a]').forEach((editor) => {
+			const fields = [...editor.querySelectorAll('textarea[data-field]')];
+			const dirtyPill = editor.querySelector('[data-dirty]');
+			const saveButton = editor.querySelector('[data-a-save]');
+			const preview = editor.querySelector('[data-a-preview]');
+			const sideButtons = [...editor.querySelectorAll('[data-a-side]')];
+
+			const values = () => Object.fromEntries(fields.map((field) => [field.dataset.field, field.value]));
+			let baseline = JSON.stringify(values());
+			let side = 'front';
+
+			const renderPreview = () => {
+				const current = values();
+				const front = markdownLite(current.Front || '');
+				const back = markdownLite(current.Back || '');
+				preview.innerHTML = [
+					'<div class="mini-meta">Basic <span>·</span> Languages::Japanese</div>',
+					`<div class="mini-body">${front}</div>`,
+					side === 'back'
+						? `<div class="mini-back"><span class="field-label">Back</span>${back}</div>`
+						: '',
+				].join('');
+			};
+
+			const refreshDirty = () => {
+				const isDirty = JSON.stringify(values()) !== baseline;
+				dirtyPill.hidden = !isDirty;
+				saveButton.disabled = !isDirty;
+			};
+
+			const refreshCounts = () => {
+				fields.forEach((field) => {
+					const count = field.closest('.field').querySelector('[data-count]');
+					if (count) count.textContent = field.value.length;
+				});
+			};
+
+			const setSide = (next) => {
+				side = next;
+				sideButtons.forEach((button) => {
+					button.classList.toggle('is-active', button.dataset.aSide === next);
+				});
+				renderPreview();
+			};
+
+			fields.forEach((field) => {
+				field.addEventListener('input', () => {
+					refreshDirty();
+					refreshCounts();
+					renderPreview();
+				});
+				field.addEventListener('focus', () => {
+					setSide(field.dataset.field === 'Back' ? 'back' : 'front');
+				});
+			});
+
+			sideButtons.forEach((button) => {
+				button.addEventListener('click', () => setSide(button.dataset.aSide));
+			});
+
+			saveButton.addEventListener('click', () => {
+				if (saveButton.disabled) return;
+				baseline = JSON.stringify(values());
+				refreshDirty();
+				toast('Saved to note — sync when ready.');
+			});
+
+			editor.querySelector('[data-a-cancel]').addEventListener('click', () => {
+				toast('Nothing saved — the note is unchanged.');
+			});
+
+			editor.addEventListener('keydown', (event) => {
+				if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+					event.preventDefault();
+					saveButton.click();
+				}
+			});
+
+			refreshCounts();
+			setSide('front');
+			refreshDirty();
+		});
+
+		/* Editor B --------------------------------------------------- */
+		document.querySelectorAll('[data-editor-b]').forEach((editor) => {
+			const textArea = editor.querySelector('[data-b-field="Text"]');
+			const extraArea = editor.querySelector('[data-b-field="Extra"]');
+			const preview = editor.querySelector('[data-b-preview]');
+			const dirtyPill = editor.querySelector('[data-b-dirty]');
+			const saveButton = editor.querySelector('[data-b-save]');
+			const error = editor.querySelector('[data-b-error]');
+			const revealButton = editor.querySelector('[data-b-reveal]');
+			const revealLabel = editor.querySelector('[data-b-reveal-label]');
+			const textTab = editor.querySelector('[data-b-tab="Text"]');
+			const templates = {
+				Text: textArea.value,
+				Extra: extraArea.value,
+			};
+			let revealed = false;
+
+			const countDeletions = (value) => (value.match(/\{\s*(?:\d+:)?[^{}|]+?(?:\|[^{}]+)?\s*\}/g) || []).length;
+			const isUnbalanced = (value) => {
+				const opens = (value.match(/\{/g) || []).length;
+				const closes = (value.match(/\}/g) || []).length;
+				return opens !== closes;
+			};
+
+			const renderPreview = () => {
+				const deletions = countDeletions(textArea.value);
+				const body = clozeHtml(textArea.value, revealed);
+				const extraBlock = revealed && extraArea.value.trim()
+					? `<div class="mini-back"><span class="field-label">Extra</span>${markdownLite(extraArea.value)}</div>`
+					: '';
+				preview.innerHTML = [
+					'<div class="mini-meta">Cloze <span>·</span> Geography::Oceania</div>',
+					`<div class="mini-body">${body || '<span class="placeholder">Nothing here yet</span>'}</div>`,
+					extraBlock,
+					`<div class="mini-foot"><span class="cloze-count" style="margin:0">${deletions} cloze deletion${deletions === 1 ? '' : 's'}</span><span class="mini-meta">${revealed ? 'Answers shown' : 'Answers hidden'}</span></div>`,
+				].join('');
+			};
+
+			const validate = () => {
+				const unbalanced = isUnbalanced(textArea.value);
+				error.hidden = !unbalanced;
+				textTab.classList.toggle('has-error', unbalanced);
+				saveButton.disabled = unbalanced;
+				return !unbalanced;
+			};
+
+			const refreshDirty = () => {
+				const dirty = textArea.value !== templates.Text || extraArea.value !== templates.Extra;
+				dirtyPill.hidden = !dirty;
+				saveButton.disabled = dirty ? isUnbalanced(textArea.value) : true;
+				editor.querySelector('[data-b-tab="Text"]').classList.toggle('is-dirty', textArea.value !== templates.Text);
+				editor.querySelector('[data-b-tab="Extra"]').classList.toggle('is-dirty', extraArea.value !== templates.Extra);
+				const count = editor.querySelector('[data-b-panel="Text"] [data-b-count]');
+				if (count) count.textContent = textArea.value.length;
+				const extraCount = editor.querySelector('[data-b-panel="Extra"] [data-b-count]');
+				if (extraCount) extraCount.textContent = extraArea.value.length;
+			};
+
+			[textArea, extraArea].forEach((area) => {
+				area.addEventListener('input', () => {
+					validate();
+					refreshDirty();
+					renderPreview();
+				});
+			});
+
+			editor.querySelectorAll('[data-b-tab]').forEach((tab) => {
+				tab.addEventListener('click', () => {
+					const name = tab.dataset.bTab;
+					editor.querySelectorAll('[data-b-tab]').forEach((button) => {
+						const active = button === tab;
+						button.classList.toggle('is-active', active);
+						button.setAttribute('aria-selected', String(active));
+					});
+					editor.querySelectorAll('[data-b-panel]').forEach((panel) => {
+						panel.hidden = panel.dataset.bPanel !== name;
+					});
+				});
+			});
+
+			revealButton.addEventListener('click', () => {
+				revealed = !revealed;
+				revealLabel.textContent = revealed ? 'Hide answers' : 'Show answers';
+				renderPreview();
+			});
+
+			saveButton.addEventListener('click', () => {
+				if (saveButton.disabled || !validate()) return;
+				templates.Text = textArea.value;
+				templates.Extra = extraArea.value;
+				refreshDirty();
+				toast('Saved to note — sync when ready.');
+			});
+
+			editor.querySelector('[data-b-cancel]').addEventListener('click', () => {
+				toast('Nothing saved — the note is unchanged.');
+			});
+
+			validate();
+			refreshDirty();
+			renderPreview();
+		});
+
+		/* Sync states ------------------------------------------------ */
+		const syncTabs = [...document.querySelectorAll('[data-sync-tab]')];
+		const syncScenarios = [...document.querySelectorAll('[data-sync-scenario]')];
+
+		const showScenario = (name) => {
+			syncTabs.forEach((tab) => {
+				const active = tab.dataset.syncTab === name;
+				tab.classList.toggle('is-active', active);
+				tab.setAttribute('aria-selected', String(active));
+			});
+			syncScenarios.forEach((scenario) => {
+				scenario.hidden = scenario.dataset.syncScenario !== name;
+			});
+			if (name === 'running') {
+				const bar = document.querySelector('[data-progress]');
+				if (bar) {
+					bar.style.transition = 'none';
+					bar.style.width = '12%';
+					void bar.offsetWidth;
+					bar.style.transition = '';
+					bar.style.width = '61%';
+				}
+			}
+		};
+
+		syncTabs.forEach((tab) => {
+			tab.addEventListener('click', () => showScenario(tab.dataset.syncTab));
+		});
+
+		const requestedScenario = params.get('sync');
+		if (['running', 'success', 'failure', 'offline'].includes(requestedScenario)) {
+			showScenario(requestedScenario);
+		}
+
+		const subTabs = [...document.querySelectorAll('[data-subtab]')];
+		const subPanels = [...document.querySelectorAll('[data-subpanel]')];
+		subTabs.forEach((tab) => {
+			tab.addEventListener('click', () => {
+				subTabs.forEach((button) => {
+					const active = button === tab;
+					button.classList.toggle('is-active', active);
+					button.setAttribute('aria-selected', String(active));
+				});
+				subPanels.forEach((panel) => {
+					panel.hidden = panel.dataset.subpanel !== tab.dataset.subtab;
+				});
+			});
+		});
+
+		/* Retry simulation ------------------------------------------- */
+		document.querySelectorAll('[data-retry]').forEach((button) => {
+			button.addEventListener('click', () => {
+				if (button.dataset.busy === '1') return;
+				button.dataset.busy = '1';
+				const previous = button.innerHTML;
+				button.disabled = true;
+				button.innerHTML = '<span class="spinner" style="width:12px;height:12px;border-width:1.5px"></span> Retrying…';
+				window.setTimeout(() => {
+					button.innerHTML = previous;
+					button.disabled = false;
+					delete button.dataset.busy;
+					toast('Retry finished — check the next report for the result.');
+				}, 1400);
+			});
+		});
+
+		/* Active section in the top nav ------------------------------ */
+		const navLinks = [...document.querySelectorAll('.topnav a')];
+		const sections = navLinks
+			.map((link) => document.querySelector(link.getAttribute('href')))
+			.filter(Boolean);
+		if ('IntersectionObserver' in window) {
+			const observer = new IntersectionObserver(
+				(entries) => {
+					entries.forEach((entry) => {
+						if (!entry.isIntersecting) return;
+						navLinks.forEach((link) => {
+							link.classList.toggle('is-active', link.getAttribute('href') === `#${entry.target.id}`);
+						});
+					});
+				},
+				{ rootMargin: '-20% 0px -70% 0px' },
+			);
+			sections.forEach((section) => observer.observe(section));
+		}
+	})();
+</script>
+</body>
+</html>
