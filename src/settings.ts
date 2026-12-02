@@ -11,6 +11,7 @@ export interface PluginSettings {
 	concurrency: number;
 	recreateMissing: boolean;
 	debugLogging: boolean;
+	compactCards: boolean;
 	configRevision: number;
 }
 
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	concurrency: 4,
 	recreateMissing: true,
 	debugLogging: false,
+	compactCards: false,
 	configRevision: 0,
 };
 
@@ -93,6 +95,10 @@ export function normalizeSettings(raw: unknown): PluginSettings {
 		debugLogging: booleanOr(
 			raw.debugLogging,
 			DEFAULT_SETTINGS.debugLogging,
+		),
+		compactCards: booleanOr(
+			raw.compactCards,
+			DEFAULT_SETTINGS.compactCards,
 		),
 		configRevision,
 	};

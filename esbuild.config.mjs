@@ -15,7 +15,15 @@ const prod = process.argv[2] === 'production';
 const context = await esbuild.context({
 	plugins: [
 		esbuildSvelte({
-			compilerOptions: { css: 'injected' },
+			compilerOptions: {
+				css: 'injected',
+				// The default hash is filename-based, so reloading the plugin
+				// without restarting Obsidian reuses a stale <style> tag. Hash
+				// the CSS itself so new styles always win and old scopes stop
+				// matching new markup.
+				cssHash: ({ hash, css, filename }) =>
+					`svelte-${hash(filename + css)}`,
+			},
 			preprocess: sveltePreprocess(),
 		}),
 	],

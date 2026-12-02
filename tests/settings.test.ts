@@ -15,6 +15,13 @@ describe('normalizeSettings', () => {
 		);
 	});
 
+	test('normalizes compactCards safely', () => {
+		expect(normalizeSettings({ compactCards: true }).compactCards).toBe(true);
+		expect(normalizeSettings({}).compactCards).toBe(false);
+		expect(normalizeSettings({ compactCards: 'yes' }).compactCards).toBe(false);
+		expect(normalizeSettings({ compactCards: 1 }).compactCards).toBe(false);
+	});
+
 	test('falls back to defaults for non-object data', () => {
 		for (const raw of [null, undefined, [], 'nope', 42]) {
 			expect(normalizeSettings(raw)).toEqual(DEFAULT_SETTINGS);
@@ -48,6 +55,7 @@ describe('normalizeSettings', () => {
 			recreateMissing: false,
 			debugLogging: true,
 			configRevision: 7,
+			compactCards: false,
 		});
 	});
 
@@ -63,6 +71,7 @@ describe('normalizeSettings', () => {
 			concurrency: Number.NaN,
 			recreateMissing: 'no',
 			debugLogging: 'yes',
+			compactCards: 'yes',
 			configRevision: -4,
 		});
 

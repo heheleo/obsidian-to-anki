@@ -59,7 +59,8 @@ export class SettingsTab extends PluginSettingTab {
 			key === 'createMissingDecks' ||
 			key === 'allowDuplicates' ||
 			key === 'recreateMissing' ||
-			key === 'debugLogging'
+			key === 'debugLogging' ||
+			key === 'compactCards'
 		) {
 			next = Boolean(value);
 		}
@@ -68,6 +69,7 @@ export class SettingsTab extends PluginSettingTab {
 		try {
 			await this.plugin.savePluginData();
 			this.plugin.service.refreshClient();
+			this.plugin.service.refreshUi();
 		} catch (error) {
 			new Notice(`Could not save settings: ${messageOf(error)}`);
 		}
@@ -78,6 +80,7 @@ export class SettingsTab extends PluginSettingTab {
 		this.plugin.settings.configRevision += 1;
 		try {
 			await this.plugin.savePluginData();
+			this.plugin.service.refreshUi();
 		} catch (error) {
 			new Notice(`Could not save settings: ${messageOf(error)}`);
 		}
@@ -241,6 +244,17 @@ export class SettingsTab extends PluginSettingTab {
 									}),
 							);
 						},
+					},
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Appearance',
+				items: [
+					{
+						name: 'Compact card previews',
+						desc: 'Show each card as a single row that expands when opened.',
+						control: { type: 'toggle', key: 'compactCards' },
 					},
 				],
 			},

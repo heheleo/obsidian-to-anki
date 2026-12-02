@@ -1,19 +1,28 @@
 import { Notice, type Plugin } from 'obsidian';
 import { parseNoteFile, type ParseContext } from '../parser/parse-note';
+import type { SyncResult } from '../sync/engine';
+import { formatSyncReport } from '../sync/report';
 import type { ResolvedCard } from '../sync/resolution';
-import type { CardStatus } from '../types';
-import { CardWidgetChild } from './CardWidgetChild';
+import type { CardStatus, ErrorKind } from '../types';
 import { messageOf } from '../utils/errors';
+import { CardWidgetChild, type CardWidgetSnapshot } from './CardWidgetChild';
 
-type CardState = ResolvedCard & { status: CardStatus | 'unvalidated' };
+type CardState = ResolvedCard & {
+	status: CardStatus | 'unvalidated';
+	lastSyncedAt: number | null;
+	noteId: string | null;
+	error: string | null;
+	errorKind: ErrorKind | null;
+};
 
 export interface CardProcessorDeps {
 	parseContextFor(path: string): ParseContext;
 	cardStateAt(path: string, lineStart: number): Promise<CardState>;
-	syncCard(path: string): Promise<void>;
+	snapshotAt(path: string, lineStart: number): Promise<CardWidgetSnapshot>;
+	retryCard(cardId: string | null, path: string): Promise<SyncResult | void>;
 	editCard(path: string, lineStart: number): Promise<void>;
 	openInAnki(cardId: string): Promise<void>;
-	statusFor(path: string, lineStart: number): Promise<CardStatus | 'unvalidated'>;
+	getCompactCards(): boolean;
 	renderMarkdown(
 		element: HTMLElement,
 		markdown: string,
@@ -56,10 +65,12 @@ export function registerCardProcessor(
 				`\`\`\`anki\n${source}\n\`\`\``,
 				{ ...context, sourcePath: file },
 			);
+
 			const state =
 				lineStart === null
 					? null
 					: await deps.cardStateAt(file, lineStart);
+
 			const card = state?.card ?? parsed.cards[0];
 			if (!card) {
 				el.createDiv({
@@ -76,25 +87,33 @@ export function registerCardProcessor(
 				parsed.issues[0]?.message ??
 				(lineStart === null
 					? 'Block position unavailable. Use Sync vault.'
-					: status === 'unvalidated'
-						? 'Connect to Anki to validate this card.'
-						: '');
+					: '');
 
 			const child = new CardWidgetChild(el, {
 				card,
 				status,
 				message,
 				canSync: lineStart !== null,
+				compact: deps.getCompactCards(),
+				lastSyncedAt: state?.lastSyncedAt ?? null,
+				noteId: state?.noteId ?? null,
+				error: state?.error ?? null,
+				errorKind: state?.errorKind ?? null,
 				onSync: () => {
 					if (lineStart === null) {
 						new Notice('Block position unavailable; use sync vault.');
 						return;
 					}
-					void deps.syncCard(file).catch((error: unknown) => {
-						new Notice(
-							`Sync failed: ${messageOf(error)}`,
-						);
-					});
+					void deps
+						.retryCard(cardId, file)
+						.then((result) => {
+							if (result) {
+								new Notice(`Sync: ${formatSyncReport(result)}`);
+							}
+						})
+						.catch((error: unknown) => {
+							new Notice(`Sync failed: ${messageOf(error)}`);
+						});
 				},
 				onEdit: () => {
 					if (lineStart === null) {
@@ -113,10 +132,11 @@ export function registerCardProcessor(
 						);
 					});
 				},
-				refreshStatus:
+				snapshotAt:
 					lineStart === null
 						? undefined
-						: () => deps.statusFor(file, lineStart),
+						: () => deps.snapshotAt(file, lineStart),
+				getCompact: () => deps.getCompactCards(),
 				renderMarkdown: (element, markdown) =>
 					deps.renderMarkdown(element, markdown, file),
 				subscribe: (listener) => deps.subscribe(listener),

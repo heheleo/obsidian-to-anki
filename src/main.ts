@@ -28,13 +28,19 @@ export default class ObsidianToAnkiPlugin extends Plugin {
 			parseContextFor: (path) => this.service.parseContextFor(path),
 			cardStateAt: (path, lineStart) =>
 				this.service.cardStateAt(path, lineStart),
-			syncCard: async (path) => {
-				await this.service.syncFile(path);
+			snapshotAt: (path, lineStart) =>
+				this.service.snapshotAt(path, lineStart),
+			retryCard: async (cardId, path) => {
+				const entry = cardId ? this.state.cards[cardId] : undefined;
+				if (cardId && entry?.status === 'needsReview') {
+					return this.service.retryNeedsReviewCard(cardId);
+				}
+				return this.service.syncFile(path);
 			},
 			editCard: (path, lineStart) =>
 				this.service.openCardEditor(path, lineStart),
 			openInAnki: (cardId) => this.service.openInAnki(cardId),
-			statusFor: (path, lineStart) => this.service.statusFor(path, lineStart),
+			getCompactCards: () => this.settings.compactCards,
 			renderMarkdown: (element, markdown, sourcePath) =>
 				this.service.renderMarkdown(element, markdown, sourcePath),
 			subscribe: (listener) => this.service.subscribe(listener),

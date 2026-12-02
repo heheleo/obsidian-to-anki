@@ -1,22 +1,28 @@
-import { Modal, Notice, Setting, type App } from 'obsidian';
-import { messageOf } from '../utils/errors';
+import { Modal, type App } from 'obsidian';
+import { mount, unmount } from 'svelte';
+import type { NoteTypeKind } from '../types';
+import CardEditor from '../ui/editor/CardEditor.svelte';
 
 export interface CardEditorOptions {
+	kind: NoteTypeKind;
+	clozeField: string | null;
 	fieldNames: string[];
 	values: Record<string, string>;
+	model: string;
+	deck: string;
+	file: string;
 	preview(element: HTMLElement, markdown: string): Promise<void>;
 	save(values: Record<string, string>): Promise<void>;
 }
 
+interface CardEditorInstance {
+	requestClose(): boolean;
+}
+
 export class CardEditorModal extends Modal {
 	private readonly options: CardEditorOptions;
-	private readonly inputs = new Map<string, HTMLTextAreaElement>();
-	private previewEl!: HTMLElement;
-	private previewLabel!: HTMLElement;
-	private previewField = '';
-	private previewToken = 0;
-	private previewTimer: number | null = null;
-	private saving = false;
+	private editor: CardEditorInstance | null = null;
+	private bypassGuard = false;
 
 	constructor(app: App, options: CardEditorOptions) {
 		super(app);
@@ -24,96 +30,48 @@ export class CardEditorModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { contentEl } = this;
-		contentEl.empty();
-		contentEl.addClass('anki-editor');
-		contentEl.createEl('h2', { text: 'Edit card' });
-		contentEl.createEl('p', {
-			cls: 'anki-editor-hint',
-			text: 'Save writes the card block. Sync afterwards to update Anki.',
-		});
-
-		const fields = contentEl.createDiv({ cls: 'anki-editor-fields' });
-		for (const name of this.options.fieldNames) {
-			const wrap = fields.createDiv({ cls: 'anki-editor-field' });
-			wrap.createEl('label', { text: name });
-			const input = wrap.createEl('textarea', {
-				cls: 'anki-editor-input',
-			});
-			input.value = this.options.values[name] ?? '';
-			input.rows = name === this.options.fieldNames[0] ? 5 : 3;
-			input.addEventListener('input', () => this.schedulePreview(name));
-			input.addEventListener('focus', () => this.schedulePreview(name));
-			this.inputs.set(name, input);
-		}
-
-		contentEl.createEl('h3', { text: 'Preview' });
-		this.previewLabel = contentEl.createDiv({
-			cls: 'anki-editor-preview-label',
-			text: this.options.fieldNames[0] ?? '',
-		});
-		this.previewEl = contentEl.createDiv({ cls: 'anki-editor-preview' });
-		this.previewField = this.options.fieldNames[0] ?? '';
-		void this.renderPreview();
-
-		new Setting(contentEl)
-			.addButton((button) =>
-				button.setButtonText('Cancel').onClick(() => this.close()),
-			)
-			.addButton((button) =>
-				button
-					.setButtonText('Save')
-					.setCta()
-					.onClick(() => void this.save()),
-			);
-
-		this.inputs.get(this.previewField)?.focus();
+		this.modalEl.setCssProps({ width: 'min(920px, 94vw)' });
+		this.contentEl.empty();
+		this.contentEl.addClass('anki-editor-modal');
+		this.bypassGuard = false;
+		// The `*.svelte` shim does not describe component exports for plain
+		// tsc; Svelte 5 `mount` returns them at runtime.
+		this.editor = mount(CardEditor, {
+			target: this.contentEl,
+			props: {
+				kind: this.options.kind,
+				clozeField: this.options.clozeField,
+				fieldNames: this.options.fieldNames,
+				values: this.options.values,
+				model: this.options.model,
+				deck: this.options.deck,
+				file: this.options.file,
+				preview: (element: HTMLElement, markdown: string) =>
+					this.options.preview(element, markdown),
+				save: (values: Record<string, string>) =>
+					this.options.save(values),
+				onClose: () => this.close(),
+				forceClose: () => this.forceClose(),
+			},
+		}) as unknown as CardEditorInstance;
 	}
 
-	private schedulePreview(field: string): void {
-		this.previewField = field;
-		this.previewLabel.setText(field);
-		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
-		this.previewTimer = window.setTimeout(() => {
-			this.previewTimer = null;
-			void this.renderPreview();
-		}, 120);
+	override close(): void {
+		if (!this.bypassGuard && this.editor?.requestClose()) return;
+		super.close();
 	}
 
-	private async renderPreview(): Promise<void> {
-		const field = this.previewField;
-		const value = this.inputs.get(field)?.value ?? '';
-		const token = ++this.previewToken;
-		this.previewEl.empty();
-		try {
-			await this.options.preview(this.previewEl, value);
-		} catch (error) {
-			if (token !== this.previewToken) return;
-			this.previewEl.createEl('p', {
-				cls: 'anki-editor-error',
-				text: `Preview failed: ${messageOf(error)}`,
-			});
-		}
-	}
-
-	private async save(): Promise<void> {
-		if (this.saving) return;
-		this.saving = true;
-		const values: Record<string, string> = {};
-		for (const [name, input] of this.inputs) values[name] = input.value;
-		try {
-			await this.options.save(values);
-			new Notice('Card saved. Sync when ready.');
-			this.close();
-		} catch (error) {
-			new Notice(`Could not save card: ${messageOf(error)}`);
-		} finally {
-			this.saving = false;
-		}
+	private forceClose(): void {
+		this.bypassGuard = true;
+		super.close();
 	}
 
 	onClose(): void {
-		if (this.previewTimer !== null) window.clearTimeout(this.previewTimer);
+		const editor = this.editor;
+		this.editor = null;
+		if (editor) void unmount(editor);
 		this.contentEl.empty();
+		this.contentEl.removeClass('anki-editor-modal');
+		this.bypassGuard = false;
 	}
 }

@@ -1,66 +1,114 @@
-import { App, Modal, Setting } from 'obsidian';
+import { Modal, Setting, type App } from 'obsidian';
+import { mount, unmount } from 'svelte';
 import type { SyncResult } from '../sync/engine';
-import { describeError, formatSyncReport } from '../sync/report';
+import { buildReportModel } from '../sync/report-view';
 import type { CardEntry } from '../types';
+import SyncFailure from '../ui/report/SyncFailure.svelte';
+import SyncReport from '../ui/report/SyncReport.svelte';
+
+export interface SyncReportActions {
+	retry(ids: string[]): void;
+	retryCard(cardId: string): void;
+	editCard(cardId: string): void;
+	openInAnki(cardId: string): void;
+	openNote(path: string): void;
+	testConnection(): void;
+}
+
+export interface SyncReportOptions {
+	result: SyncResult;
+	lookup: (cardId: string) => CardEntry | undefined;
+	durationMs: number;
+	actions: SyncReportActions;
+}
+
+export interface SyncFailureOptions {
+	title: string;
+	message: string;
+	endpoint: string;
+	offline: boolean;
+	onTestConnection: () => void;
+}
 
 export class SyncReportModal extends Modal {
-	private readonly result: SyncResult;
-	private readonly onRetry: ((cardId: string) => Promise<void>) | undefined;
+	private readonly options: SyncReportOptions;
+	private view: Record<string, unknown> | null = null;
 
-	constructor(
-		app: App,
-		result: SyncResult,
-		onRetry?: (cardId: string) => Promise<void>,
-	) {
+	constructor(app: App, options: SyncReportOptions) {
 		super(app);
-		this.result = result;
-		this.onRetry = onRetry;
+		this.options = options;
 	}
 
 	onOpen(): void {
-		const { contentEl } = this;
-		contentEl.empty();
-		contentEl.createEl('h2', { text: 'Sync report' });
-		contentEl.createEl('pre', { text: formatSyncReport(this.result) });
-
-		if (this.result.errors.length > 0) {
-			contentEl.createEl('h3', { text: 'Errors' });
-			const list = contentEl.createEl('ul');
-			for (const error of this.result.errors) {
-				list.createEl('li', { text: describeError(error) });
-			}
-		}
-
-		if (this.result.ambiguous.length > 0) {
-			contentEl.createEl('h3', { text: 'Needs a decision' });
-			const list = contentEl.createEl('ul');
-			for (const ambiguity of this.result.ambiguous) {
-				list.createEl('li', {
-					text: `${ambiguity.file}:${ambiguity.lineStart} ${ambiguity.reason}`,
-				});
-			}
-		}
-
-		if (this.result.needsReviewIds.length > 0) {
-			contentEl.createEl('h3', { text: 'Outcome unknown' });
-			contentEl.createEl('p', {
-				text: 'These writes may already have reached Anki. Retrying can duplicate notes.',
-			});
-			for (const cardId of this.result.needsReviewIds) {
-				new Setting(contentEl)
-					.setName(cardId)
-					.addButton((button) =>
-						button.setButtonText('Retry anyway').onClick(async () => {
-							await this.onRetry?.(cardId);
-							this.close();
-						}),
-					);
-			}
-		}
+		this.modalEl.setCssProps({ width: 'min(660px, 94vw)' });
+		this.contentEl.empty();
+		this.contentEl.addClass('anki-report-modal');
+		const model = buildReportModel(
+			this.options.result,
+			this.options.lookup,
+			this.options.durationMs,
+		);
+		this.view = mount(SyncReport, {
+			target: this.contentEl,
+			props: {
+				model,
+				onRetry: (ids: string[]) => this.options.actions.retry(ids),
+				onRetryCard: (cardId: string) =>
+					this.options.actions.retryCard(cardId),
+				onEditCard: (cardId: string) =>
+					this.options.actions.editCard(cardId),
+				onOpenInAnki: (cardId: string) =>
+					this.options.actions.openInAnki(cardId),
+				onOpenNote: (path: string) =>
+					this.options.actions.openNote(path),
+				onTestConnection: () =>
+					this.options.actions.testConnection(),
+				onClose: () => this.close(),
+			},
+		});
 	}
 
 	onClose(): void {
+		const view = this.view;
+		this.view = null;
+		if (view) void unmount(view);
 		this.contentEl.empty();
+		this.contentEl.removeClass('anki-report-modal');
+	}
+}
+
+export class SyncFailureModal extends Modal {
+	private readonly options: SyncFailureOptions;
+	private view: Record<string, unknown> | null = null;
+
+	constructor(app: App, options: SyncFailureOptions) {
+		super(app);
+		this.options = options;
+	}
+
+	onOpen(): void {
+		this.modalEl.setCssProps({ width: 'min(560px, 94vw)' });
+		this.contentEl.empty();
+		this.contentEl.addClass('anki-failure-modal');
+		this.view = mount(SyncFailure, {
+			target: this.contentEl,
+			props: {
+				title: this.options.title,
+				message: this.options.message,
+				endpoint: this.options.endpoint,
+				offline: this.options.offline,
+				onTestConnection: () => this.options.onTestConnection(),
+				onClose: () => this.close(),
+			},
+		});
+	}
+
+	onClose(): void {
+		const view = this.view;
+		this.view = null;
+		if (view) void unmount(view);
+		this.contentEl.empty();
+		this.contentEl.removeClass('anki-failure-modal');
 	}
 }
 

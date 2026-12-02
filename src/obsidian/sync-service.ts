@@ -6,6 +6,7 @@ import {
 	TFile,
 	type App,
 } from 'obsidian';
+import { writable } from 'svelte/store';
 import { AnkiClient, type AnkiClientConfig } from '../anki/client';
 import { refreshMetadata } from '../anki/metadata';
 import type { AnkiTransport } from '../anki/types';
@@ -18,6 +19,7 @@ import { createSourceProvider, type SourceProvider } from '../obsidian/source';
 import type { PluginSettings } from '../settings';
 import { createSyncAnki } from '../sync/anki-adapter';
 import { executePlan, type SyncResult } from '../sync/engine';
+import type { SyncProgress } from '../sync/progress';
 import { matchVault } from '../sync/matcher';
 import { planSync } from '../sync/plan';
 import { retryableFilePaths } from '../sync/retry';
@@ -26,6 +28,7 @@ import { resolveCard } from '../sync/resolution';
 import type { ResolvedCard } from '../sync/resolution';
 import type {
 	CardStatus,
+	ErrorKind,
 	FileEntry,
 	ParsedCard,
 	PersistedState,
@@ -38,7 +41,6 @@ import { writeBlockBody } from './block-writer';
 import { openOrphanCleanup } from './orphan-cleanup';
 import { planMissingCardIds } from '../sync/uuid-insert';
 import { writeCardIds } from './uuid-writer';
-import { SyncReportModal } from './report-modal';
 
 const METADATA_MAX_AGE_MS = 5 * 60 * 1000;
 
@@ -69,9 +71,11 @@ export class SyncService {
 	private client: AnkiClient;
 	private readonly source: SourceProvider;
 	private readonly renderer: CardRenderer;
+	readonly progress = writable<SyncProgress | null>(null);
 	private listeners = new Set<() => void>();
 	private syncing = false;
 	private lastResult: SyncResult | null = null;
+	lastDurationMs = 0;
 
 	constructor(host: SyncServiceHost) {
 		this.host = host;
@@ -113,6 +117,11 @@ export class SyncService {
 
 	private emit(): void {
 		for (const listener of this.listeners) listener();
+	}
+
+	/** Re-render mounted cards after a settings or state change. */
+	refreshUi(): void {
+		this.emit();
 	}
 
 	private settings(): PluginSettings {
@@ -238,6 +247,13 @@ export class SyncService {
 		if (!cardId) return 'new';
 		const entry = this.state().cards[cardId];
 		if (!entry) return 'new';
+		if (
+			entry.status === 'error' ||
+			entry.status === 'needsReview' ||
+			entry.status === 'orphaned'
+		) {
+			return entry.status;
+		}
 		if (entry.noteId !== null && entry.hash !== entry.syncedHash) {
 			return 'modified';
 		}
@@ -264,12 +280,70 @@ export class SyncService {
 	async cardStateAt(
 		path: string,
 		lineStart: number,
-	): Promise<ResolvedCard & { status: CardStatus | 'unvalidated' }> {
+	): Promise<
+		ResolvedCard & {
+			status: CardStatus | 'unvalidated';
+			lastSyncedAt: number | null;
+			noteId: string | null;
+			error: string | null;
+			errorKind: ErrorKind | null;
+		}
+	> {
 		if (!this.hasMetadata()) {
-			return { card: null, cardId: null, status: 'unvalidated' };
+			return {
+				card: null,
+				cardId: null,
+				status: 'unvalidated',
+				lastSyncedAt: null,
+				noteId: null,
+				error: null,
+				errorKind: null,
+			};
 		}
 		const resolved = await this.resolveAt(path, lineStart);
-		return { ...resolved, status: this.statusOf(resolved.cardId) };
+		const entry = resolved.cardId
+			? this.state().cards[resolved.cardId]
+			: undefined;
+		return {
+			...resolved,
+			status: this.statusOf(resolved.cardId),
+			lastSyncedAt: entry?.lastSyncedAt ?? null,
+			noteId: entry?.noteId ?? null,
+			error: entry?.error ?? null,
+			errorKind: entry?.errorKind ?? null,
+		};
+	}
+
+	async snapshotAt(
+		path: string,
+		lineStart: number,
+	): Promise<{
+		status: CardStatus | 'unvalidated';
+		lastSyncedAt: number | null;
+		noteId: string | null;
+		error: string | null;
+		errorKind: ErrorKind | null;
+	}> {
+		if (!this.hasMetadata()) {
+			return {
+				status: 'unvalidated',
+				lastSyncedAt: null,
+				noteId: null,
+				error: null,
+				errorKind: null,
+			};
+		}
+		const resolved = await this.resolveAt(path, lineStart);
+		const entry = resolved.cardId
+			? this.state().cards[resolved.cardId]
+			: undefined;
+		return {
+			status: this.statusOf(resolved.cardId),
+			lastSyncedAt: entry?.lastSyncedAt ?? null,
+			noteId: entry?.noteId ?? null,
+			error: entry?.error ?? null,
+			errorKind: entry?.errorKind ?? null,
+		};
 	}
 
 	async statusFor(
@@ -290,8 +364,13 @@ export class SyncService {
 		);
 		if (!card) throw new Error('Card not found at this position');
 		new CardEditorModal(this.host.app, {
+			kind: card.kind,
+			clozeField: card.clozeField,
 			fieldNames: card.fieldNames,
 			values: card.sourceFields,
+			model: card.model,
+			deck: card.deck,
+			file: path,
 			preview: (element, markdown) =>
 				this.renderMarkdown(element, markdown, path),
 			save: async (values) => {
@@ -307,6 +386,28 @@ export class SyncService {
 				this.emit();
 			},
 		}).open();
+	}
+
+	async openCardById(cardId: string): Promise<void> {
+		const entry = this.state().cards[cardId];
+		if (!entry) {
+			new Notice('Card is no longer in the vault');
+			return;
+		}
+		const file = this.host.app.vault.getAbstractFileByPath(entry.file);
+		if (!(file instanceof TFile)) {
+			new Notice('Card is no longer in the vault');
+			return;
+		}
+		const parsed = await this.parsePath(file);
+		const card = parsed.cards.find(
+			(candidate) => candidate.sourceId === cardId,
+		);
+		if (!card) {
+			new Notice('Card is no longer in the vault');
+			return;
+		}
+		await this.openCardEditor(entry.file, card.lineStart);
 	}
 
 	async syncVault(): Promise<SyncResult> {
@@ -340,9 +441,39 @@ export class SyncService {
 		return this.syncFiles(files);
 	}
 
+	async retryCards(cardIds: string[]): Promise<SyncResult> {
+		const paths = new Set<string>();
+		for (const cardId of cardIds) {
+			const entry = this.state().cards[cardId];
+			if (
+				!entry ||
+				entry.status !== 'error' ||
+				entry.errorKind === 'modelChange'
+			) {
+				continue;
+			}
+			paths.add(entry.file);
+		}
+		if (paths.size === 0) throw new Error('No failed cards to retry');
+		const files = this.host.app.vault
+			.getMarkdownFiles()
+			.filter((file) => paths.has(file.path));
+		if (files.length === 0) {
+			throw new Error('Failed cards are no longer in the vault');
+		}
+		return this.syncFiles(files);
+	}
+
 	private async syncFiles(files: TFile[]): Promise<SyncResult> {
 		if (this.syncing) throw new Error('A sync is already running');
 		this.syncing = true;
+		const started = Date.now();
+		this.progress.set({
+			phase: 'preparing',
+			done: 0,
+			total: null,
+			current: null,
+		});
 		const parseIssues: Array<{ file: string; line: number; message: string }> = [];
 		try {
 			await this.ensureMetadata();
@@ -455,12 +586,16 @@ export class SyncService {
 				now: () => Date.now(),
 				concurrency: this.settings().concurrency,
 				recreateMissing: this.settings().recreateMissing,
+				onProgress: (progress) => this.progress.set(progress),
 			});
 
 			for (const issue of parseIssues) {
 				result.errors.push({
 					cardId: null,
 					message: `${issue.file}:${issue.line} ${issue.message}`,
+					kind: 'validation',
+					file: issue.file,
+					line: issue.line,
 				});
 			}
 
@@ -475,11 +610,13 @@ export class SyncService {
 
 			this.state().configRevision = this.settings().configRevision;
 			this.lastResult = result;
+			this.lastDurationMs = Date.now() - started;
 			await this.host.savePluginData();
 			this.emit();
 			return result;
 		} finally {
 			this.syncing = false;
+			this.progress.set(null);
 		}
 	}
 
@@ -524,6 +661,7 @@ export class SyncService {
 		try {
 			clearCardIndex(this.state());
 			this.lastResult = null;
+			this.lastDurationMs = 0;
 			await this.host.savePluginData();
 			this.emit();
 		} catch (error) {
@@ -547,14 +685,14 @@ export class SyncService {
 			: 'Connected';
 	}
 
-	async retryNeedsReviewCard(cardId: string): Promise<void> {
+	async retryNeedsReviewCard(cardId: string): Promise<SyncResult | undefined> {
 		const entry = this.state().cards[cardId];
-		if (!entry || entry.status !== 'needsReview') return;
+		if (!entry || entry.status !== 'needsReview') return undefined;
 		entry.status = 'error';
 		entry.errorKind = null;
 		entry.error = null;
 		await this.host.savePluginData();
-		await this.syncFile(entry.file);
+		return this.syncFile(entry.file);
 	}
 
 	async openInAnki(cardId: string): Promise<void> {
@@ -576,16 +714,9 @@ export class SyncService {
 		});
 	}
 
-	showLastReport(): void {
-		if (!this.lastResult) {
-			new Notice('No sync has run yet');
-			return;
-		}
-		new SyncReportModal(
-			this.host.app,
-			this.lastResult,
-			(cardId) => this.retryNeedsReviewCard(cardId),
-		).open();
+	getLastReport(): { result: SyncResult; durationMs: number } | null {
+		if (!this.lastResult) return null;
+		return { result: this.lastResult, durationMs: this.lastDurationMs };
 	}
 
 }
