@@ -10,7 +10,10 @@ test('formats counts and failures', () => {
 			failed: 1,
 			needsReview: 0,
 			orphaned: 3,
-			errors: [{ cardId: null, message: 'deck not found' }],
+			errors: [
+				{ cardId: null, message: 'deck not found', kind: 'connection' },
+			],
+			entries: [],
 		}),
 	).toContain('2 created, 1 updated, 5 skipped, 1 failed');
 });

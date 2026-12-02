@@ -6,6 +6,7 @@ import type { PlannedCreate, PlannedUpdate, SyncPlan } from './plan';
 import type { SyncAnki } from './anki-adapter';
 import { messageOf } from '../utils/errors';
 import { runPool } from '../utils/pool';
+import { ProgressTracker, type SyncProgress } from './progress';
 
 export type { SyncAnki } from './anki-adapter';
 
@@ -16,11 +17,21 @@ export interface SyncRuntime {
 	now(): number;
 	concurrency: number;
 	recreateMissing: boolean;
+	onProgress?: (progress: SyncProgress) => void;
+}
+
+export interface SyncOutcome {
+	cardId: string;
+	action: 'created' | 'updated' | 'skipped' | 'failed' | 'needsReview';
+	kind: ErrorKind | null;
 }
 
 export interface SyncError {
 	cardId: string | null;
 	message: string;
+	kind: ErrorKind;
+	file?: string;
+	line?: number;
 }
 
 export interface SyncResult {
@@ -33,6 +44,7 @@ export interface SyncResult {
 	orphaned: number;
 	ambiguous: Ambiguity[];
 	errors: SyncError[];
+	entries: SyncOutcome[];
 }
 
 const CREATE_BATCH_SIZE = 50;
@@ -59,6 +71,7 @@ function emptyResult(): SyncResult {
 		orphaned: 0,
 		ambiguous: [],
 		errors: [],
+		entries: [],
 	};
 }
 
@@ -137,13 +150,35 @@ function recordFailure(
 	message: string,
 ): void {
 	setError(entry, kind, message);
+	result.entries.push({
+		cardId: entry.id,
+		action: kind === 'unknownOutcome' ? 'needsReview' : 'failed',
+		kind,
+	});
 	if (kind === 'unknownOutcome') {
 		result.needsReview += 1;
 		result.needsReviewIds.push(entry.id);
 		return;
 	}
 	result.failed += 1;
-	result.errors.push({ cardId: entry.id, message });
+	result.errors.push({
+		cardId: entry.id,
+		message,
+		kind,
+		file: entry.file,
+	});
+}
+
+/** Records a failed card that has no usable local entry to update. */
+function recordUnindexedFailure(
+	result: SyncResult,
+	cardId: string,
+	kind: ErrorKind,
+	message: string,
+): void {
+	result.failed += 1;
+	result.entries.push({ cardId, action: 'failed', kind });
+	result.errors.push({ cardId, message, kind });
 }
 
 function groupCreates(
@@ -169,6 +204,21 @@ export async function executePlan(
 	result.needsReviewIds = [...plan.needsReview];
 	result.orphaned = plan.orphanedIds.length;
 	result.ambiguous = plan.ambiguous;
+	for (const cardId of plan.needsReview) {
+		result.entries.push({ cardId, action: 'needsReview', kind: null });
+	}
+	for (const cardId of plan.skippedCards ?? []) {
+		result.entries.push({ cardId, action: 'skipped', kind: null });
+	}
+
+	const total = plan.creates.length + plan.updates.length;
+	const tracker = new ProgressTracker(total, runtime.onProgress);
+	runtime.onProgress?.({
+		phase: 'writing',
+		done: 0,
+		total,
+		current: null,
+	});
 
 	for (const cardId of plan.orphanedIds) {
 		const entry = runtime.state.cards[cardId];
@@ -233,6 +283,11 @@ export async function executePlan(
 					entry.cardIds = [...item.result.cardIds];
 					setSynced(entry, create.card, runtime.now());
 					result.created += 1;
+					result.entries.push({
+						cardId: create.cardId,
+						action: 'created',
+						kind: null,
+					});
 				}
 				await runtime.save();
 			} catch (error) {
@@ -243,12 +298,25 @@ export async function executePlan(
 				}
 				await runtime.save();
 			}
+			for (const create of chunk) {
+				tracker.advance({
+					preview: create.card.preview,
+					deck: create.card.deck,
+				});
+			}
 		}
 	}
 
-	await runPool(plan.updates, runtime.concurrency, (update) =>
-		syncUpdate(update, runtime, result),
-	);
+	await runPool(plan.updates, runtime.concurrency, async (update) => {
+		try {
+			await syncUpdate(update, runtime, result);
+		} finally {
+			tracker.advance({
+				preview: update.card.preview,
+				deck: update.card.deck,
+			});
+		}
+	});
 	await runtime.save();
 
 	return result;
@@ -272,6 +340,11 @@ async function recreateMissingNote(
 		entry.cardIds = [...item.result.cardIds];
 		setSynced(entry, update.card, runtime.now());
 		result.created += 1;
+		result.entries.push({
+			cardId: update.cardId,
+			action: 'created',
+			kind: null,
+		});
 	} catch (error) {
 		recordFailure(result, entry, errorKindOf(error), messageOf(error));
 	}
@@ -307,19 +380,21 @@ async function syncUpdate(
 ): Promise<void> {
 	const entry = runtime.state.cards[update.cardId];
 	if (!entry) {
-		result.failed += 1;
-		result.errors.push({
-			cardId: update.cardId,
-			message: 'Missing local card state',
-		});
+		recordUnindexedFailure(
+			result,
+			update.cardId,
+			'validation',
+			'Missing local card state',
+		);
 		return;
 	}
 	if (!entry.noteId) {
-		result.failed += 1;
-		result.errors.push({
-			cardId: update.cardId,
-			message: 'Card has no Anki note',
-		});
+		recordUnindexedFailure(
+			result,
+			update.cardId,
+			'validation',
+			'Card has no Anki note',
+		);
 		return;
 	}
 
@@ -339,8 +414,18 @@ async function syncUpdate(
 			if (update.deckChanged) {
 				await moveNoteCards(entry.cardIds, update.card.deck, runtime);
 				result.updated += 1;
+				result.entries.push({
+					cardId: update.cardId,
+					action: 'updated',
+					kind: null,
+				});
 			} else {
 				result.skipped += 1;
+				result.entries.push({
+					cardId: update.cardId,
+					action: 'skipped',
+					kind: null,
+				});
 			}
 			setSynced(entry, update.card, runtime.now());
 		} catch (error) {
@@ -371,6 +456,11 @@ async function syncUpdate(
 		}
 		setSynced(entry, update.card, runtime.now());
 		result.updated += 1;
+		result.entries.push({
+			cardId: update.cardId,
+			action: 'updated',
+			kind: null,
+		});
 	} catch (error) {
 		recordFailure(result, entry, errorKindOf(error), messageOf(error));
 	}

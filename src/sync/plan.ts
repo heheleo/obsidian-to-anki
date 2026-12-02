@@ -19,6 +19,8 @@ export interface SyncPlan {
 	creates: PlannedCreate[];
 	updates: PlannedUpdate[];
 	skipped: number;
+	/** Card IDs whose hashes already match the synced state. */
+	skippedCards?: string[];
 	needsReview: string[];
 	modelErrors: Array<{ cardId: string; reason: string }>;
 	orphanedIds: string[];
@@ -42,6 +44,7 @@ export function planSync(input: PlanInput): SyncPlan {
 	const needsReview: string[] = [];
 	const modelErrors: Array<{ cardId: string; reason: string }> = [];
 	let skipped = 0;
+	const skippedCards: string[] = [];
 
 	for (const assignment of input.assignments) {
 		const entry = input.cardsById[assignment.cardId];
@@ -68,6 +71,7 @@ export function planSync(input: PlanInput): SyncPlan {
 
 		if (assignment.card.hash === entry.syncedHash) {
 			skipped += 1;
+			skippedCards.push(entry.id);
 			continue;
 		}
 
@@ -92,6 +96,7 @@ export function planSync(input: PlanInput): SyncPlan {
 		creates,
 		updates,
 		skipped,
+		skippedCards,
 		needsReview,
 		modelErrors,
 		orphanedIds: input.orphanedIds,

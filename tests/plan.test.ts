@@ -16,6 +16,7 @@ test('plans a create for a new card and a skip for an unchanged one', () => {
 	});
 	expect(plan.updates).toEqual([]);
 	expect(plan.skipped).toBe(1);
+	expect(plan.skippedCards).toEqual(['a']);
 	expect(plan.creates.map((c) => c.cardId)).toEqual(['b']);
 });
 

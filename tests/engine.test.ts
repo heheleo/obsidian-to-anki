@@ -8,6 +8,7 @@ import {
 	type SyncAnki,
 	type SyncRuntime,
 } from '../src/sync/engine';
+import type { SyncProgress } from '../src/sync/progress';
 import type { SyncPlan } from '../src/sync/plan';
 import { card, entry } from './helpers';
 
@@ -66,6 +67,96 @@ function fakeSyncAnki(overrides: Partial<SyncAnki>): SyncAnki {
 		...overrides,
 	};
 }
+
+test('records one outcome entry per card and reports progress', async () => {
+	const state = createEmptyState();
+	state.cards.u = entry('u', 'note-u', 'h-u', {
+		syncedHash: 'h-u',
+		syncedFieldHashes: { Front: 'f-U', Back: 'f-back' },
+	});
+	const client = fakeSyncAnki({
+		createNotes: async () => [
+			{ index: 0, result: { noteId: 'note-new', cardIds: ['card-new'] } },
+		],
+		updateNote: async () => {
+			throw new AnkiConnectError('editor open', {
+				type: 'editorConflict',
+			});
+		},
+	});
+	const progress: SyncProgress[] = [];
+	const result = await executePlan(
+		emptyPlan({
+			creates: [{ card: card('A', 'h-a'), cardId: 'a' }],
+			updates: [
+				{
+					card: card('U', 'h-u2'),
+					cardId: 'u',
+					fieldDiff: { changedNames: ['Front'], removedNames: [] },
+					tagsChanged: false,
+					deckChanged: false,
+				},
+			],
+		}),
+		runtime(client, state, {
+			onProgress: (event) => progress.push(event),
+		}),
+	);
+
+	expect(result.entries).toEqual([
+		{ cardId: 'a', action: 'created', kind: null },
+		{ cardId: 'u', action: 'failed', kind: 'conflict' },
+	]);
+	expect(result.errors[0]).toMatchObject({
+		cardId: 'u',
+		kind: 'conflict',
+		file: 'A.md',
+	});
+	expect(progress[0]).toEqual({
+		phase: 'writing',
+		done: 0,
+		total: 2,
+		current: null,
+	});
+	expect(progress.at(-1)?.done).toBe(2);
+});
+
+test('a zero-work plan records no outcomes and does not throw', async () => {
+	const state = createEmptyState();
+	const progress: SyncProgress[] = [];
+	const result = await executePlan(
+		emptyPlan({ skipped: 2 }),
+		runtime(fakeSyncAnki({}), state, {
+			onProgress: (event) => progress.push(event),
+		}),
+	);
+
+	expect(result.entries).toEqual([]);
+	expect(progress).toEqual([
+		{ phase: 'writing', done: 0, total: 0, current: null },
+	]);
+});
+
+test('an unknown write outcome appends a needsReview entry', async () => {
+	const state = createEmptyState();
+	const client = fakeSyncAnki({
+		createNotes: async () => {
+			throw new AnkiConnectError('unknown outcome', {
+				type: 'unknownOutcome',
+			});
+		},
+	});
+	const plan = planWithCreates(state, 1);
+	const result = await executePlan(plan, runtime(client, state));
+
+	expect(result.entries).toEqual([
+		{
+			cardId: plan.creates[0]!.cardId,
+			action: 'needsReview',
+			kind: 'unknownOutcome',
+		},
+	]);
+});
 
 test('creates notes in batches and stores returned note IDs', async () => {
 	const state = createEmptyState();
@@ -139,6 +230,9 @@ test('updates only changed fields and changed tags', async () => {
 	};
 	const result = await executePlan(plan, runtime(client, state));
 	expect(result.updated).toBe(1);
+	expect(result.entries).toEqual([
+		{ cardId: 'a', action: 'updated', kind: null },
+	]);
 	expect(patches[0]?.patch).toEqual({
 		fields: { Back: 'new' },
 		tags: ['jp'],
@@ -319,6 +413,9 @@ test('an empty plan makes no Anki calls and keeps review data', async () => {
 		orphaned: 1,
 		ambiguous: [{ file: 'A.md', lineStart: 3, reason: 'x' }],
 	});
+	expect(result.entries).toEqual([
+		{ cardId: 'review', action: 'needsReview', kind: null },
+	]);
 	expect(state.cards.orphan?.status).toBe('orphaned');
 });
 
@@ -448,6 +545,9 @@ test('does not send an empty note patch', async () => {
 	const result = await executePlan(plan, runtime(client, state));
 	expect(updates).toBe(0);
 	expect(result.failed).toBe(0);
+	expect(result.entries).toEqual([
+		{ cardId: 'a', action: 'skipped', kind: null },
+	]);
 	expect(state.cards.a?.status).toBe('synced');
 });
 
@@ -533,6 +633,9 @@ test('model changes are reported per card and skip unknown entries', async () =>
 	expect(result.failed).toBe(1);
 	expect(state.cards.a?.errorKind).toBe('modelChange');
 	expect(state.cards.a?.error).toBe('model changed');
+	expect(result.entries).toEqual([
+		{ cardId: 'a', action: 'failed', kind: 'modelChange' },
+	]);
 });
 
 test('a session failure fails creates and updates without aborting the rest', async () => {
@@ -649,6 +752,9 @@ test('recreates a note that disappeared from Anki', async () => {
 	expect(result.created).toBe(1);
 	expect(state.cards.a?.noteId).toBe('note-new');
 	expect(state.cards.a?.status).toBe('synced');
+	expect(result.entries).toEqual([
+		{ cardId: 'a', action: 'created', kind: null },
+	]);
 });
 
 test('a recreate without a result is reported as a failure', async () => {
@@ -781,6 +887,14 @@ test('updates with missing state or no Anki note are reported', async () => {
 		'Missing local card state',
 		'Card has no Anki note',
 	]);
+	expect(result.errors.map((error) => error.kind)).toEqual([
+		'validation',
+		'validation',
+	]);
+	expect(result.entries).toEqual([
+		{ cardId: 'missing', action: 'failed', kind: 'validation' },
+		{ cardId: 'b', action: 'failed', kind: 'validation' },
+	]);
 });
 
 test('marks orphaned state only for known cards', async () => {
@@ -829,4 +943,17 @@ test('carries the RPC type from a failed card move', async () => {
 
 	expect(result.failed).toBe(1);
 	expect(state.cards.a?.errorKind).toBe('conflict');
+});
+
+test('records skipped card outcomes supplied by the plan', async () => {
+	const state = createEmptyState();
+	const result = await executePlan(
+		emptyPlan({ skipped: 1, skippedCards: ['s1'] }),
+		runtime(fakeSyncAnki({}), state),
+	);
+	expect(result.entries).toContainEqual({
+		cardId: 's1',
+		action: 'skipped',
+		kind: null,
+	});
 });
